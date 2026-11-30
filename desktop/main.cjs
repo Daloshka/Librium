@@ -5,7 +5,7 @@ const { pathToFileURL } = require('node:url');
 const { writeFile } = require('node:fs/promises');
 const http = require('node:http');
 const fs = require('node:fs');
-const { Mobile } = require('./mobile.cjs');
+const { Mobile, deviceName } = require('./mobile.cjs');
 const i18n = require('./i18n.cjs');
 const t = (key, params) => i18n.t(key, params);
 function portFromEnv(name, fallback, max = 65535) {
@@ -20,7 +20,7 @@ const readPort = (name, fallback, max) => { try { return portFromEnv(name, fallb
 const UI_PORT = readPort('LIBRIUM_UI_PORT', 3000), PROXY_PORT = readPort('LIBRIUM_PROXY_PORT', 8080, 65534);
 const certificatePort = proxyPort => Math.min(proxyPort + 1, 65535);
 const base = 'http://127.0.0.1:' + UI_PORT;
-let child, window, token, childError = '', coreStarting;
+let child, window, token, relayKey, childError = '', coreStarting;
 function ensureCore(){
   if(!coreStarting)coreStarting=startCore().finally(()=>{coreStarting=null;});
   return coreStarting;
@@ -29,7 +29,7 @@ const mobile = new Mobile({getCertificate: async () => {
   try {const info=JSON.parse(await request('/api/info'));if(!info.phone_lan)throw Error();}
   catch {throw Error(t('main.coreOutdated'));}
   return request('/api/ca');
-}, corePort: PROXY_PORT, proxyPort: PROXY_PORT, certificatePort: certificatePort(PROXY_PORT), controlPorts: [UI_PORT, PROXY_PORT, certificatePort(PROXY_PORT)]});
+}, getRelayKey: () => relayKey, corePort: PROXY_PORT, proxyPort: PROXY_PORT, certificatePort: certificatePort(PROXY_PORT), controlPorts: [UI_PORT, PROXY_PORT, certificatePort(PROXY_PORT)]});
 let mobileOperation=Promise.resolve();
 const page = pathToFileURL(join(__dirname, '../ui/index.html')).href;
 function logError(message){
@@ -65,7 +65,9 @@ async function connect() {
   catch (error) { if (error.message !== 'API: 404') throw error; state = {revision: Array.isArray(JSON.parse(await request('/api/traffic'))) ? 0 : null}; }
   if (!Number.isInteger(state?.revision)) throw Error(t('main.badCoreResponse'));
   // An already running core may use another proxy port than our environment says: follow it, so the phone relay targets the real proxy.
-  const port = JSON.parse(await request('/api/info')).proxy_port;
+  const info = JSON.parse(await request('/api/info'));
+  relayKey = info.client_ip === true ? token : null;
+  const port = info.proxy_port;
   if (Number.isInteger(port) && port !== mobile.corePort && !mobile.active) Object.assign(mobile, {corePort: port, proxyPort: port, certificatePort: certificatePort(port), controlPorts: [UI_PORT, port, certificatePort(port)]});
 }
 async function startCore() {
@@ -128,8 +130,8 @@ ipcMain.handle('save-media',async(event,id,side)=>{
 function exportQuery(query) {
   if (!query || typeof query !== 'object') throw Error(t('main.badRequest'));
   const rules = Array.isArray(query.rules) ? query.rules.map(rule => ({field: String(rule?.field), op: String(rule?.op), value: String(rule?.value)})) : null;
-  const clean = require('./filter-store.cjs').checkFilters({query: query.query, method: query.method, status: query.status, type: query.traffic_type, rules});
-  return {query: clean.query, method: clean.method, status: clean.status, traffic_type: clean.type, rules: clean.rules};
+  const clean = require('./filter-store.cjs').checkFilters({query: query.query, method: query.method, status: query.status, type: query.traffic_type, client_ip: query.client_ip, rules});
+  return {query: clean.query, method: clean.method, status: clean.status, traffic_type: clean.type, client_ip: clean.client_ip, rules: clean.rules};
 }
 // A HAR file becomes exchanges in the history; the core assigns the ids.
 ipcMain.handle('import-har', async (event, dropped) => {
@@ -344,6 +346,7 @@ if (macSystemProxy) {
 let geoIp=null;
 ipcMain.handle('geo-ip', (event, host) => {validate(event);geoIp ||= new (require('./geoip.cjs').GeoIp)({file: join(app.getPath('userData'), 'ipinfo-cache.json')});return geoIp.info(String(host || '').slice(0, 255));});
 ipcMain.handle('mobile-status', event => {validate(event);return mobile.status();});
+ipcMain.handle('device-name', (event, ip) => {validate(event);return deviceName(ip);});
 ipcMain.handle('set-language',(event,lang)=>{validate(event);if(lang==='ru'||lang==='en')i18n.set(lang);});
 // The renderer cannot reload itself: will-navigate is blocked above, so the language switch asks the main process.
 ipcMain.handle('reload-window',event=>{validate(event);window.webContents.reload();});

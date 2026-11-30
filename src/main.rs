@@ -19,7 +19,7 @@ use axum::{
     routing::get,
 };
 use capture::{Capture, Shared, Summary};
-use hudsucker::{Proxy, rustls::crypto::aws_lc_rs};
+use hudsucker::{Proxy, rustls::crypto::aws_lc_rs::default_provider};
 use serde::Deserialize;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -481,7 +481,7 @@ fn router(app: App) -> Router {
 
 #[tokio::main]
 async fn main() -> Result<()> {
-    let _ = aws_lc_rs::default_provider().install_default();
+    let _ = default_provider().install_default();
     tracing_subscriber::fmt()
         .with_env_filter(
             tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "warn".into()),
@@ -527,6 +527,11 @@ async fn main() -> Result<()> {
     ));
     let intercept = intercept::Shared::default();
     let recording = Arc::new(std::sync::atomic::AtomicBool::new(true));
+    let token = uuid::Uuid::new_v4().to_string();
+    let relay_key = Arc::new(aws_lc_rs::hmac::Key::new(
+        aws_lc_rs::hmac::HMAC_SHA256,
+        token.as_bytes(),
+    ));
     let app = App {
         history: history.clone(),
         reader,
@@ -536,13 +541,13 @@ async fn main() -> Result<()> {
         intercept: intercept.clone(),
         recording: recording.clone(),
         data_dir: dir.clone(),
-        token: uuid::Uuid::new_v4().to_string(),
+        token,
         pem,
         hosts: [
             format!("127.0.0.1:{ui_port}"),
             format!("localhost:{ui_port}"),
         ],
-        info: serde_json::json!({"version":env!("CARGO_PKG_VERSION"),"phone_lan":true,"persistent_history":true,
+        info: serde_json::json!({"version":env!("CARGO_PKG_VERSION"),"phone_lan":true,"persistent_history":true,"client_ip":true,
             "ui_port":ui_port,"proxy_port":proxy_port,"data_dir":dir.display().to_string()}),
     };
     let router = router(app);
@@ -559,10 +564,12 @@ async fn main() -> Result<()> {
     let proxy = Proxy::builder()
         .with_listener(proxy_listener)
         .with_ca(authority)
-        .with_rustls_connector(aws_lc_rs::default_provider())
+        .with_rustls_connector(default_provider())
         .with_http_handler(Capture {
             history: history.clone(),
             current: None,
+            relay_key,
+            tunnel_client_ip: None,
             control_ports: [ui_port, proxy_port, proxy_port.saturating_add(1)],
             settings: settings.clone(),
             intercept: intercept.clone(),

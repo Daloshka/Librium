@@ -56,10 +56,15 @@ async fn proxy_streams_uploads_pairs_concurrent_requests_and_reports_failure() {
     let proxy = Proxy::builder()
         .with_listener(listener)
         .with_ca(authority)
-        .with_rustls_connector(aws_lc_rs::default_provider())
+        .with_rustls_connector(default_provider())
         .with_http_handler(Capture {
             history: history.clone(),
             current: None,
+            relay_key: Arc::new(aws_lc_rs::hmac::Key::new(
+                aws_lc_rs::hmac::HMAC_SHA256,
+                b"test relay key",
+            )),
+            tunnel_client_ip: None,
             control_ports: [3000, 8080, 8081],
             settings: ignore.clone(),
             intercept: intercept.clone(),
@@ -97,6 +102,7 @@ async fn proxy_streams_uploads_pairs_concurrent_requests_and_reports_failure() {
         for row in &h.rows {
             assert!(row.finished(), "a completed exchange is final");
             assert_eq!(row.status, Some(200));
+            assert_eq!(row.client_ip, Some("127.0.0.1".parse().unwrap()));
             assert_eq!(row.version, "HTTP/1.1");
             assert_eq!(row.content_type, "application/octet-stream");
             assert_eq!(row.request.size, 70_000);
@@ -427,6 +433,76 @@ async fn proxy_streams_uploads_pairs_concurrent_requests_and_reports_failure() {
         "another method reaches the origin (which has no such route: {})",
         not_mocked.status()
     );
+    ignore.write().unwrap().mocks.clear();
+    // LAN attribution must survive CONNECT and never enter the captured or forwarded headers.
+    let lan_ip = "192.168.1.20";
+    let key = aws_lc_rs::hmac::Key::new(aws_lc_rs::hmac::HMAC_SHA256, b"test relay key");
+    let signature = aws_lc_rs::hmac::sign(&key, lan_ip.as_bytes());
+    let signed_ip = format!(
+        "{lan_ip} {}",
+        base64::Engine::encode(&base64::prelude::BASE64_STANDARD, signature.as_ref())
+    );
+    let captured = client
+        .get(format!("http://{origin_addr}/headers"))
+        .header("x-librium-client-ip", &signed_ip)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(captured.status(), 200);
+    {
+        let history = history.lock().unwrap();
+        let row = history.rows.back().unwrap();
+        assert_eq!(row.client_ip, Some(lan_ip.parse().unwrap()));
+        assert!(
+            !row.request
+                .headers
+                .iter()
+                .any(|(name, _)| name == "x-librium-client-ip")
+        );
+    }
+    client
+        .get(format!("http://{origin_addr}/headers"))
+        .header("x-librium-client-ip", "192.168.1.30 invalid")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(
+        history.lock().unwrap().rows.back().unwrap().client_ip,
+        Some("127.0.0.1".parse().unwrap())
+    );
+    ignore.write().unwrap().mocks.push(settings::Mock {
+        host: "device.test".into(),
+        path: "*".into(),
+        status: 200,
+        content_type: "text/plain".into(),
+        body: "LAN over TLS".into(),
+        enabled: true,
+        ..Default::default()
+    });
+    let mut tunnel_headers = reqwest::header::HeaderMap::new();
+    tunnel_headers.insert("x-librium-client-ip", signed_ip.parse().unwrap());
+    let tunnel_client = reqwest::Client::builder()
+        .proxy(
+            reqwest::Proxy::all(format!("http://{addr}"))
+                .unwrap()
+                .headers(tunnel_headers),
+        )
+        .add_root_certificate(reqwest::Certificate::from_pem(pem.as_bytes()).unwrap())
+        .timeout(Duration::from_secs(10))
+        .build()
+        .unwrap();
+    for path in ["first", "second"] {
+        let response = tunnel_client
+            .get(format!("https://device.test/{path}"))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.text().await.unwrap(), "LAN over TLS");
+        assert_eq!(
+            history.lock().unwrap().rows.back().unwrap().client_ip,
+            Some(lan_ip.parse().unwrap())
+        );
+    }
     ignore.write().unwrap().mocks.clear();
     // Intercept: a held request is edited and forwarded, the next one dropped; off, all passes.
     intercept

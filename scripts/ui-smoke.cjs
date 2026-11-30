@@ -5,14 +5,16 @@ const html = readFileSync('ui/index.html','utf8');
 const dom = new JSDOM(html,{runScripts:'outside-only',url:'http://localhost/'});
 const {window} = dom;
 const fixtures = [
-  {id:2,method:'POST',url:'https://api.example.test/v1/events',status:201,size:42,elapsed_ms:12,time:Date.UTC(2026,8,7,10,0,0),version:'HTTP/2',content_type:'application/json',mock:true},
-  {id:19,method:'GET',url:'https://example.test/<script>alert(1)</script>',status:200,size:35,elapsed_ms:21,time:Date.UTC(2026,8,8,12,0,0),version:'HTTP/1.1',content_type:'text/html'},
+  {id:2,client_ip:'192.168.1.20',method:'POST',url:'https://api.example.test/v1/events',status:201,size:42,elapsed_ms:12,time:Date.UTC(2026,8,7,10,0,0),version:'HTTP/2',content_type:'application/json',mock:true},
+  {id:19,client_ip:'127.0.0.1',method:'GET',url:'https://example.test/<script>alert(1)</script>',status:200,size:35,elapsed_ms:21,time:Date.UTC(2026,8,8,12,0,0),version:'HTTP/1.1',content_type:'text/html'},
   {id:7,method:'DELETE',url:'https://api.example.test/v1/items/7',status:404,size:0,elapsed_ms:8,time:Date.UTC(2026,8,8,9,0,0),content_type:'application/vnd.api+json'},
 ];
 function searchPage(path){
  const q=JSON.parse(new URLSearchParams(path.split('?')[1]).get('q'));
  const matched=fixtures.filter(r=>(!q.before||r.id<=q.before)&&`${r.id} ${r.method} ${r.url} ${r.status??''} ${r.content_type??''}`.toLowerCase().includes((q.query||'').toLowerCase())&&(!q.method||r.method===q.method)&&(!q.status||String(r.status).startsWith(q.status))&&window.LibriumFilters.matches(r,q.rules)).sort((a,b)=>{const key=q.sort||'id',pick=r=>key==='url'?r.url:key==='elapsed'?r.elapsed_ms:r[key],x=pick(a),y=pick(b);if(x==null||y==null)return x==null?(y==null?b.id-a.id:1):-1;const compared=typeof x==='number'?x-y:String(x).localeCompare(String(y));return (q.order==='asc'?1:-1)*compared||(q.order==='asc'?a.id-b.id:b.id-a.id);});
- return {rows:matched.slice(q.offset,q.offset+q.limit),total:fixtures.length,matched:matched.length,newest:Math.max(...fixtures.map(r=>r.id))};
+ const deviceMatches=matched.filter(r=>!q.client_ip||(r.client_ip||'unknown')===q.client_ip);
+ const devices=[...new Set(fixtures.map(r=>r.client_ip).filter(Boolean))].sort();
+ return {rows:deviceMatches.slice(q.offset,q.offset+q.limit),total:fixtures.length,matched:deviceMatches.length,devices,newest:Math.max(...fixtures.map(r=>r.id))};
 }
 window.URL.createObjectURL=()=> 'blob:test-image';window.URL.revokeObjectURL=()=>{};
 let copied='',opened='',savedMedia=null;
@@ -37,10 +39,26 @@ window.eval(readFileSync('ui/i18n.js','utf8'));
 window.eval(readFileSync('ui/filters.js','utf8'));
 window.eval(readFileSync('ui/suggest.js','utf8'));window.eval(readFileSync('ui/curl.js','utf8'));
 window.eval(readFileSync('ui/params.js','utf8'));
-window.eval(readFileSync('ui/app.js','utf8')+'\n'+readFileSync('ui/client.js','utf8'));
+const phoneAdapters=[{name:'Wi-Fi',address:'192.168.1.10'},{name:'Ethernet',address:'10.0.0.10'}];
+window.librium.mobileStatus=async()=>({enabled:false,addresses:phoneAdapters,proxyPort:8180,certificatePort:8181});
+window.librium.deviceName=async ip=>ip==='192.168.1.20'?'Living room phone':null;
+window.eval(['app','client','qr','mobile'].map(script=>readFileSync(`ui/${script}.js`,'utf8')).join('\n'));
 const flush=()=>new Promise(resolve=>setImmediate(resolve));
 (async()=>{
   await flush();
+  const phoneShortcut=window.document.querySelector('#phone-shortcut');
+  assert.equal(phoneShortcut.hidden,false);
+  assert.match(phoneShortcut.textContent,/192\.168\.1\.10:8180/);
+  phoneShortcut.click();await flush();
+  assert.equal(window.document.querySelector('#dialog').open,true);
+  assert.equal(window.document.querySelector('#panel-phone').hidden,false);
+  const mobileAddress=window.document.querySelector('#mobile-address');
+  assert.match(mobileAddress.selectedOptions[0].textContent,/192\.168\.1\.10:8180/);
+  assert.equal(window.document.querySelector('#mobile-details').hidden,true);
+  mobileAddress.value='10.0.0.10';
+  mobileAddress.dispatchEvent(new window.Event('change'));
+  assert.match(phoneShortcut.textContent,/10\.0\.0\.10:8180/);
+  window.document.querySelector('#close').click();
   const ids=[...window.document.querySelectorAll('#rows tr[data-id]')].map(r=>Number(r.dataset.id));
   assert.deepEqual(ids,[19,7,2]);
   assert.equal(window.document.querySelectorAll('#rows tr.day').length,2,'a dated separator where a new day starts');
@@ -49,6 +67,26 @@ const flush=()=>new Promise(resolve=>setImmediate(resolve));
   assert.equal(window.document.querySelector('#rows tr').classList.contains('day'),true,'the list opens with the day of the newest request');
   assert.match(window.document.querySelector('.history-foot .disk').textContent,/3\.0 MB/,'the footer shows the history size on disk');
   const ordered=()=>[...window.document.querySelectorAll('#rows tr[data-id]')].map(r=>Number(r.dataset.id));
+  const deviceFilter=window.document.querySelector('#device-filter');
+  assert.equal(deviceFilter.querySelector('[value="127.0.0.1"]').textContent,'This computer');
+  assert.equal(deviceFilter.querySelector('[value="192.168.1.20"]').textContent,'Living room phone · 192.168.1.20');
+  deviceFilter.value='192.168.1.20';deviceFilter.dispatchEvent(new window.Event('change'));await flush();
+  assert.deepEqual(ordered(),[2]);
+  assert.ok(deviceFilter.querySelector('[value="127.0.0.1"]'),'other devices remain available');
+  const renameDevice=window.document.querySelector('#device-rename');
+  const deviceName=window.document.querySelector('#device-name');
+  const saveDevice=()=>window.document.querySelector('#device-form').dispatchEvent(new window.Event('submit',{cancelable:true}));
+  assert.equal(renameDevice.hidden,false);
+  renameDevice.click();deviceName.value='My phone';saveDevice();
+  assert.equal(deviceFilter.selectedOptions[0].textContent,'My phone · 192.168.1.20');
+  assert.deepEqual(JSON.parse(window.localStorage.getItem('librium-device-aliases')),[['192.168.1.20','My phone']]);
+  renameDevice.click();deviceName.value='';saveDevice();
+  assert.equal(deviceFilter.selectedOptions[0].textContent,'Living room phone · 192.168.1.20');
+  deviceName.blur();
+  deviceFilter.value='unknown';deviceFilter.dispatchEvent(new window.Event('change'));await flush();
+  assert.deepEqual(ordered(),[7]);
+  window.document.querySelector('#filter-chips .quiet').click();await flush();
+  assert.deepEqual(ordered(),[19,7,2]);
   window.document.querySelector('[data-sort="id"]').click();await flush();assert.deepEqual(ordered(),[2,7,19]);assert.equal(window.document.querySelector('th.id').getAttribute('aria-sort'),'ascending');
   window.document.querySelector('[data-sort="status"]').click();await flush();assert.deepEqual(ordered(),[7,2,19]);assert.equal(window.document.querySelectorAll('#rows tr.day').length,0,'no day separators outside the id order');
   window.document.querySelector('[data-sort="size"]').click();await flush();assert.deepEqual(ordered(),[2,19,7]);

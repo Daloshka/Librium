@@ -11,6 +11,7 @@ use hudsucker::{
 use serde::{Deserialize, Serialize};
 use std::{
     collections::VecDeque,
+    net::IpAddr,
     sync::{Arc, Mutex},
     time::{Instant, SystemTime, UNIX_EPOCH},
 };
@@ -76,6 +77,7 @@ pub struct PayloadView {
 
 pub struct Exchange {
     pub id: u64,
+    pub client_ip: Option<IpAddr>,
     pub time: u64,
     pub method: String,
     pub url: String,
@@ -99,6 +101,8 @@ pub struct Exchange {
 #[derive(Serialize, Deserialize)]
 pub struct Summary {
     pub id: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub client_ip: Option<IpAddr>,
     pub time: u64,
     pub method: String,
     pub url: String,
@@ -165,6 +169,7 @@ impl Exchange {
     pub fn summary(&self) -> Summary {
         Summary {
             id: self.id,
+            client_ip: self.client_ip,
             time: self.time,
             method: self.method.clone(),
             url: self.url.clone(),
@@ -554,6 +559,7 @@ impl History {
         self.next_id = self.next_id.max(row.summary.id);
         self.rows.push_back(Exchange {
             id: row.summary.id,
+            client_ip: row.summary.client_ip,
             time: row.summary.time,
             method: row.summary.method,
             url: row.summary.url,
@@ -618,6 +624,7 @@ impl Drop for History {
 pub fn test_exchange(id: u64, body: &[u8]) -> Exchange {
     let mut row = Exchange {
         id,
+        client_ip: None,
         time: 0,
         method: "GET".into(),
         url: "https://example.test/big.bin".into(),
@@ -797,6 +804,8 @@ impl<
 pub struct Capture {
     pub history: Shared,
     pub current: Option<u64>,
+    pub relay_key: Arc<aws_lc_rs::hmac::Key>,
+    pub tunnel_client_ip: Option<IpAddr>,
     pub control_ports: [u16; 3],
     pub settings: Arc<std::sync::RwLock<crate::settings::Settings>>,
     pub intercept: crate::intercept::Shared,
@@ -823,7 +832,23 @@ impl Capture {
     }
 }
 impl HttpHandler for Capture {
-    async fn handle_request(&mut self, ctx: &HttpContext, req: Request<Body>) -> RequestOrResponse {
+    async fn handle_request(
+        &mut self,
+        ctx: &HttpContext,
+        mut req: Request<Body>,
+    ) -> RequestOrResponse {
+        let peer = ctx.client_addr.ip().to_canonical();
+        let relay_header = req.headers_mut().remove("x-librium-client-ip");
+        let relay_ip = relay_header
+            .filter(|_| peer.is_loopback())
+            .and_then(|value| {
+                let (ip, signature) = value.to_str().ok()?.split_once(' ')?;
+                let signature = BASE64_STANDARD.decode(signature).ok()?;
+                aws_lc_rs::hmac::verify(&self.relay_key, ip.as_bytes(), &signature).ok()?;
+                ip.parse::<IpAddr>().ok().map(|ip| ip.to_canonical())
+            });
+        // Hudsucker clones this handler into the tunnel created by CONNECT.
+        let client_ip = self.tunnel_client_ip.or(relay_ip).or(Some(peer));
         if req
             .uri()
             .port_u16()
@@ -838,6 +863,7 @@ impl HttpHandler for Capture {
                 .into();
         }
         if req.method() == Method::CONNECT {
+            self.tunnel_client_ip = client_ip;
             return req.into();
         }
         // Ignored hosts are proxied as usual and simply not recorded: the rules below (mocks,
@@ -921,6 +947,7 @@ impl HttpHandler for Capture {
             if recording {
                 history.rows.push_back(Exchange {
                     id,
+                    client_ip,
                     time: SystemTime::now()
                         .duration_since(UNIX_EPOCH)
                         .unwrap_or_default()
@@ -1008,6 +1035,7 @@ impl HttpHandler for Capture {
                     let id = history.next_id;
                     history.rows.push_back(Exchange {
                         id,
+                        client_ip,
                         time: SystemTime::now()
                             .duration_since(UNIX_EPOCH)
                             .unwrap_or_default()
@@ -1052,6 +1080,7 @@ impl HttpHandler for Capture {
             let id = history.next_id;
             history.rows.push_back(Exchange {
                 id,
+                client_ip,
                 time: SystemTime::now()
                     .duration_since(UNIX_EPOCH)
                     .unwrap_or_default()
@@ -1288,6 +1317,7 @@ mod tests {
     fn exchange(id: u64) -> Exchange {
         Exchange {
             id,
+            client_ip: None,
             time: 0,
             method: "POST".into(),
             url: "http://localhost/upload".into(),

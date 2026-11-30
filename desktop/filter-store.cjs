@@ -1,10 +1,12 @@
 const fs=require('node:fs');
 const path=require('node:path');
+const {isIP}=require('node:net');
 const filters=require('../ui/filters.js');
 const {t}=require('./i18n.cjs');
 // The filter fields a session holds and an export sends: one allowlist for both.
 function checkFilters(s){
   if(!s||typeof s.query!=='string'||s.query.length>4096||!['','GET','POST','PUT','PATCH','DELETE','OPTIONS','HEAD'].includes(s.method)||!['','2','3','4','5','pending'].includes(s.status)||!['','http','ws'].includes(s.type)||!Array.isArray(s.rules)||s.rules.length>32||s.rules.some(r=>!r||typeof r!=='object'||filters.validate(r)||String(r.value).length>4096))throw Error(t('store.badFilters'));
+  if(s.client_ip!==undefined&&s.client_ip!==''&&s.client_ip!=='unknown'&&!isIP(s.client_ip))throw Error(t('store.badFilters'));
   return s;
 }
 function validate(value){

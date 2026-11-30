@@ -7,6 +7,7 @@ license = "MIT"
 [dependencies]
 anyhow = "1"
 axum = "0.8"
+aws-lc-rs = { version = "1", default-features = false }
 base64 = "0.22"
 http-body-util = "0.1"
 hyper-tungstenite = "0.19"

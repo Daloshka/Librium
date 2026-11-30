@@ -3,7 +3,7 @@ const http=require('node:http');
 const fs=require('node:fs');
 const {join}=require('node:path');
 const os=require('node:os');
-const {Mobile,addresses,sameSubnet}=require('../desktop/mobile.cjs');
+const {Mobile,addresses,sameSubnet,deviceName}=require('../desktop/mobile.cjs');
 function dataDir(){
  if(process.env.LIBRIUM_DATA_DIR)return process.env.LIBRIUM_DATA_DIR;
  if(process.platform==='win32')return join(process.env.LOCALAPPDATA||os.homedir(),'Librium');
@@ -16,6 +16,11 @@ function get(host,port,path){return new Promise((resolve,reject)=>{http.get({hos
 (async()=>{
   assert.equal(sameSubnet('192.168.1.4','192.168.1.8','255.255.255.0'),true);
   assert.equal(sameSubnet('192.168.2.4','192.168.1.8','255.255.255.0'),false);
+  const adapters=()=>[{address:'192.168.1.8',netmask:'255.255.255.0'}];
+  const lookup=async ip=>{assert.equal(ip,'192.168.1.4');return {hostname:'My-Phone.local.'};};
+  assert.equal(await deviceName('192.168.1.4',lookup,adapters),'My-Phone');
+  assert.equal(await deviceName('192.168.1.4',async()=>{throw Error('ENOTFOUND');},adapters),null);
+  assert.equal(await deviceName('192.168.2.4',async()=>assert.fail('lookup outside the current LAN'),adapters),null);
   assert.equal(filters.matches({url:'https://example.test/api',status:404},[{field:'host',op:'contains',value:'api'}]),false);
   assert.equal(filters.matches({url:'https://api.example.test/',status:404},[{field:'host',op:'contains',value:'API'},{field:'status',op:'gte',value:'400'}]),true);
   assert.equal(filters.matches({status:null},[{field:'status',op:'ne',value:'200'}]),false);

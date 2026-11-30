@@ -11,14 +11,67 @@ const paneNodes = {};
 let filterRules=[],sortField="id",sortOrder="desc";
 const PAGE_SIZE=500;
 let pageOffset=0, pageAnchor=null, pageTotal=0, pageMatched=0, pageNewest=0, listGeneration=0;
+let availableDevices=[];
+const DEVICE_ALIASES_KEY='librium-device-aliases';
+let deviceAliases=new Map();
+try{deviceAliases=new Map(JSON.parse(localStorage.getItem(DEVICE_ALIASES_KEY)||'[]'));}catch{}
+const networkDeviceNames=new Map();
+let deviceNameLookups=Promise.resolve();
+let editingDevice='';
+const canNameDevice=ip=>Boolean(ip&&ip!=='unknown'&&ip!=='127.0.0.1');
+function deviceLabel(ip){
+  if(ip==='127.0.0.1')return t('connect.computer');
+  const name=deviceAliases.get(ip)||networkDeviceNames.get(ip);
+  return name?`${name} · ${ip}`:ip;
+}
+function renderDeviceOptions(selected=$('device-filter').value){
+  const select=$('device-filter');
+  const addresses=availableDevices.includes(selected)||!selected||selected==='unknown'
+    ? availableDevices
+    : [...availableDevices,selected];
+  const existing=[...select.options].slice(1,-1).map(option=>option.value);
+  if(addresses.length!==existing.length||addresses.some((ip,index)=>ip!==existing[index])){
+    for(const option of [...select.options].slice(1,-1))option.remove();
+    for(const ip of addresses){
+      const option=el('option',deviceLabel(ip));
+      option.value=ip;
+      select.add(option,select.options.length-1);
+    }
+  }
+  for(const option of [...select.options].slice(1,-1)){
+    const label=deviceLabel(option.value);
+    if(option.textContent!==label)option.textContent=label;
+  }
+  select.value=selected;
+  $('device-rename').hidden=!canNameDevice(selected);
+}
+function refreshDeviceLabels(){
+  renderDeviceOptions();
+  const source=$('selection-device');
+  if(source)source.textContent=source.title=deviceLabel(source.dataset.ip);
+}
+function queueDeviceNameLookups(){
+  if(!window.librium?.deviceName)return;
+  for(const ip of availableDevices){
+    if(!canNameDevice(ip)||networkDeviceNames.has(ip))continue;
+    networkDeviceNames.set(ip,'');
+    // The OS resolver can take time when a device has no name. Keep it off the history request path.
+    deviceNameLookups=deviceNameLookups.then(async()=>{
+      const name=await window.librium.deviceName(ip).catch(()=>null);
+      if(name){networkDeviceNames.set(ip,name);refreshDeviceLabels();}
+    });
+  }
+}
 async function loadPage() {
   const generation=++listGeneration;
-  const parsed=LibriumFilters.parse($('filter').value);
-  const query={offset:pageOffset,limit:PAGE_SIZE,before:pageAnchor,query:parsed.text,method:$('method').value,status:$('status').value,rules:activeRules(parsed),traffic_type:$('traffic-type').value,sort:sortField,order:sortOrder};
+  const query={...searchQuery(),offset:pageOffset,limit:PAGE_SIZE,before:pageAnchor,sort:sortField,order:sortOrder};
   const data=await api('traffic-page?q='+encodeURIComponent(JSON.stringify(query)));
   if(generation!==listGeneration)return;
   const signature=JSON.stringify(data);
   if(signature===rowsSignature)return;
+  availableDevices=data.devices||[];
+  renderDeviceOptions();
+  queueDeviceNameLookups();
   pageTotal=data.total;pageMatched=data.matched;pageNewest=data.newest;
   rows=data.rows;rememberForSuggest(rows);rowsSignature=signature;renderRows();
   // Follow mode: the newest request opens itself while the newest page is on screen.
@@ -46,8 +99,8 @@ function audioType(payload,url=''){
 }
 
 let sessionState=null,sessionEditing=false,sessionSaveGeneration=0;
-const currentFilters=()=>({query:$('filter').value,method:$('method').value,status:$('status').value,type:$('traffic-type').value,sort:sortField,order:sortOrder,rules:JSON.parse(JSON.stringify(filterRules))});
-const emptyFilters=()=>({query:'',method:'',status:'',type:'',sort:'id',order:'desc',rules:[]});
+const currentFilters=()=>({query:$('filter').value,method:$('method').value,status:$('status').value,type:$('traffic-type').value,client_ip:$('device-filter').value,sort:sortField,order:sortOrder,rules:JSON.parse(JSON.stringify(filterRules))});
+const emptyFilters=()=>({query:'',method:'',status:'',type:'',client_ip:'',sort:'id',order:'desc',rules:[]});
 function renderSessions(){
  $('filter-session').replaceChildren();for(const session of sessionState.sessions){const option=el('option',session.name);option.value=session.id;$('filter-session').append(option);}$('filter-session').value=sessionState.activeId;
 }
@@ -62,6 +115,7 @@ function persistSessionsSoon(){clearTimeout(persistTimer);$('session-state').tex
 function saveActiveSession(){if(!sessionState)return;Object.assign(sessionState.sessions.find(s=>s.id===sessionState.activeId),currentFilters());persistSessionsSoon();}
 function applySession(){
  const session=sessionState.sessions.find(s=>s.id===sessionState.activeId);
+ renderDeviceOptions(session.client_ip||'');
  sortField=session.sort||'id';sortOrder=session.order||'desc';renderSort();$('filter').value=session.query;$('method').value=session.method;$('status').value=session.status;$('traffic-type').value=session.type;filterRules=JSON.parse(JSON.stringify(session.rules));renderSessions();renderFilterChips();pageOffset=0;pageAnchor=null;
 }
 async function initSessions(){
@@ -177,7 +231,8 @@ function closeInspector() {
 function closeButton() { const close = el('button', '×', 'inspector-close'); close.title = t('inspect.close'); close.setAttribute('aria-label', t('inspect.close')); close.onclick = closeInspector; return close; }
 function renderRows() {
   const parsed = LibriumFilters.parse($('filter').value), query = parsed.text.toLowerCase(), rules = activeRules(parsed), method = $('method').value, status = $('status').value;
-  const shown = rows.filter(r => `${r.id} ${r.method} ${r.url} ${r.status ?? ''} ${r.content_type ?? ''}`.toLowerCase().includes(query) && (!method || r.method === method) && (!status || (status === 'pending' ? r.status === null : String(r.status).startsWith(status))) && LibriumFilters.matches(r,rules));
+  const clientIp = $('device-filter').value;
+  const shown = rows.filter(r => (!clientIp || (r.client_ip || 'unknown') === clientIp) && `${r.id} ${r.method} ${r.url} ${r.status ?? ''} ${r.content_type ?? ''}`.toLowerCase().includes(query) && (!method || r.method === method) && (!status || (status === 'pending' ? r.status === null : String(r.status).startsWith(status))) && LibriumFilters.matches(r,rules));
   const tbody = $('rows'), scroller = tbody.closest('.table-scroll');
   // Remember the first visible row; at the very top the newest traffic should stay in view instead.
   let anchor = null;
@@ -683,6 +738,13 @@ async function renderDetail() {
   $('note').hidden=false;if(document.activeElement!==$('note'))$('note').value=current.summary.note||'';
   open.onclick=async()=>{try{const url=new URL(current.summary.url);if(!['http:','https:'].includes(url.protocol))throw Error(t('main.httpOnly'));if(window.librium)await window.librium.openUrl(url.href);else window.open(url.href,'_blank','noopener,noreferrer');}catch(error){showError(error);}};
   $('selection').replaceChildren(el('span', '#' + current.summary.id, 'selection-id'),star,el('span',current.summary.method,'selection-method'),open, selectionUrl, el('span', `${current.summary.time ? stamp(current.summary.time) + ' · ' : ''}${current.summary.version ? current.summary.version + ' · ' : ''}${current.summary.status ?? '…'} · ${current.summary.elapsed_ms ?? '…'} ms`, 'selection-time'), closeButton());
+  if(current.summary.client_ip){
+    const source=el('span',deviceLabel(current.summary.client_ip),'selection-time');
+    source.id='selection-device';
+    source.dataset.ip=current.summary.client_ip;
+    source.title=source.textContent;
+    $('selection').insertBefore(source,$('selection').lastElementChild);
+  }
   renderGeo(current.summary.url);
   let matches = 0;
   await Promise.all(['request','response'].map(async side => {
@@ -851,7 +913,7 @@ async function refresh() {
   } catch(error) { $('connection').textContent = t('header.offline'); $('dot').classList.remove('live'); showError(error); }
   finally { setTimeout(refresh, 1000); }
 }
-function resetFilters(){filterRules=[];for(const id of ['filter','method','status','traffic-type'])$(id).value='';renderFilterChips();filtersChanged();}
+function resetFilters(){filterRules=[];for(const id of ['filter','method','status','traffic-type'])$(id).value='';renderDeviceOptions('');renderFilterChips();filtersChanged();}
 function renderFilterChips(){
   const box=$('filter-chips');box.replaceChildren();
   const add=(label,remove)=>{const button=el('button',label+' ×','filter-chip');button.title=t('chip.remove');button.onclick=()=>{remove();renderFilterChips();filtersChanged();};box.append(button);};
@@ -861,7 +923,7 @@ function renderFilterChips(){
   filterRules.forEach((rule,index)=>add(LibriumFilters.label(rule),()=>filterRules.splice(index,1)));
   // Type, method and status show as pressed toggles in the bar itself, so they need no chip of their own.
   renderQuickFilters();
-  const quick=QUICK_FILTERS.some(id=>$(id).value);
+  const quick=$('device-filter').value||QUICK_FILTERS.some(id=>$(id).value);
   box.hidden=!box.children.length&&!quick;
   if(!box.hidden){const reset=el('button',t('chip.reset'),'quiet');reset.onclick=resetFilters;box.append(reset);
     const purge=el('button',t('chip.deleteMatching'),'quiet delete-matching');purge.onclick=deleteMatching;box.append(purge);}
@@ -871,6 +933,29 @@ function renderQuickFilters(){document.querySelectorAll('.seg[data-for] button')
 // A second click on a pressed toggle releases it: nothing pressed in a group means everything is shown.
 document.querySelectorAll('.seg[data-for] button').forEach(button=>button.onclick=()=>{const select=$(button.parentElement.dataset.for);select.value=select.value===button.dataset.value?'':button.dataset.value;select.dispatchEvent(new Event('input',{bubbles:true}));});
 for (const id of ['filter','method','status','traffic-type']) $(id).addEventListener('input', ()=>{renderFilterChips();filtersChanged();});
+$('device-filter').onchange=()=>{renderDeviceOptions();renderFilterChips();filtersChanged();};
+$('device-rename').onclick=()=>{
+  editingDevice=$('device-filter').value;
+  if(!canNameDevice(editingDevice))return;
+  $('device-name-label').textContent=t('device.nameFor',{ip:editingDevice});
+  $('device-name').value=deviceAliases.get(editingDevice)||'';
+  $('device-name').placeholder=networkDeviceNames.get(editingDevice)||editingDevice;
+  $('device-dialog').showModal();
+  $('device-name').focus();
+  $('device-name').select();
+};
+$('device-cancel').onclick=()=>$('device-dialog').close();
+$('device-form').onsubmit=event=>{
+  event.preventDefault();
+  const name=$('device-name').value.trim();
+  const aliases=new Map(deviceAliases);
+  if(name)aliases.set(editingDevice,name);else aliases.delete(editingDevice);
+  try{localStorage.setItem(DEVICE_ALIASES_KEY,JSON.stringify([...aliases]));}
+  catch(error){showError(error);return;}
+  deviceAliases=aliases;
+  refreshDeviceLabels();
+  $('device-dialog').close();
+};
 for(const [key,label] of Object.entries(LibriumFilters.fields)){const option=el('option',label);option.value=key;$('rule-field').append(option);}
 function ruleOperators(){const field=$('rule-field').value,numeric=LibriumFilters.numeric(field);$('rule-op').replaceChildren();for(const key of numeric?['eq','gte','lte','ne']:field==='frame'?['contains','not_contains']:['contains','not_contains','eq','ne']){const option=el('option',LibriumFilters.operators[key]);option.value=key;$('rule-op').append(option);}$('rule-value').type=numeric?'number':'text';$('rule-value').value='';$('rule-value').placeholder=t(numeric?'filters.valueNumber':'filters.valuePlaceholder');$('rule-error').textContent='';}
 $('rule-field').onchange=ruleOperators;ruleOperators();
@@ -965,7 +1050,7 @@ $('rules-import').onclick=()=>importRules();
 // A dropped .json is a rules file when it says so; anything else with .har/.json goes to the HAR import.
 async function isRulesFile(file){if(!/\.json$/i.test(file.name)||typeof file.slice!=='function')return false;try{const head=await file.slice(0,4096).text();return /"librium_rules"/.test(head);}catch{return false;}}
 // The search the API sees for the box, the quick filters and the builder rules: bulk delete and the summary share it.
-function searchQuery(){const parsed=LibriumFilters.parse($('filter').value);return {query:parsed.text,method:$('method').value,status:$('status').value,rules:activeRules(parsed),traffic_type:$('traffic-type').value};}
+function searchQuery(){const parsed=LibriumFilters.parse($('filter').value);return {query:parsed.text,method:$('method').value,status:$('status').value,rules:activeRules(parsed),traffic_type:$('traffic-type').value,client_ip:$('device-filter').value};}
 // The summary dialog: totals, latency percentiles, status classes, methods and the busiest hosts of the current search.
 async function openStats(){
   const dialog=$('stats-dialog'),body=$('stats-body'),query=searchQuery();
@@ -1102,7 +1187,7 @@ if(window.librium?.importHar){
 }
 $('export').onclick=async()=>{
   const button=$('export'),label=button.textContent;button.disabled=true;button.textContent=t('export.working');
-  try{const f=currentFilters(),parsed=LibriumFilters.parse(f.query);const count=await window.librium.exportHar({query:parsed.text,method:f.method,status:f.status,traffic_type:f.type,rules:activeRules(parsed)},{redact:$('export-redact').checked});if(count!==null)toast(count?t('export.done',{count}):t('export.none'));}
+  try{const count=await window.librium.exportHar(searchQuery(),{redact:$('export-redact').checked});if(count!==null)toast(count?t('export.done',{count}):t('export.none'));}
   catch(error){showError(error);}
   finally{button.disabled=false;button.textContent=label;}
 };

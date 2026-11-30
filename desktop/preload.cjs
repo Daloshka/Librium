@@ -29,6 +29,7 @@ contextBridge.exposeInMainWorld('librium', {
   } : {}),
   geoIp: host => ipcRenderer.invoke('geo-ip', host),
   mobileStatus: () => ipcRenderer.invoke('mobile-status'),
+  deviceName: ip => ipcRenderer.invoke('device-name', ip),
   mobileEnable: address => ipcRenderer.invoke('mobile-enable', address),
   mobileDisable: () => ipcRenderer.invoke('mobile-disable'),
   reportError: message => ipcRenderer.invoke('report-error', message),

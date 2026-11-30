@@ -1,7 +1,8 @@
 const http = require('node:http');
 const net = require('node:net');
 const os = require('node:os');
-const { randomInt, X509Certificate } = require('node:crypto');
+const { lookupService } = require('node:dns/promises');
+const { createHmac, randomInt, X509Certificate } = require('node:crypto');
 const i18n = require('./i18n.cjs');
 // The phone page is HTML, so translated text is escaped before it is inlined.
 const t = (key, params) => i18n.t(key, params).replace(/[&<>]/g, character => ({'&':'&amp;','<':'&lt;','>':'&gt;'}[character]));
@@ -19,6 +20,17 @@ function sameSubnet(ip, local, mask) {
   if (!net.isIPv4(ip || '')) return false;
   return ip.split('.').every((value,index) => (Number(value) & Number(mask.split('.')[index])) === (Number(local.split('.')[index]) & Number(mask.split('.')[index])));
 }
+async function deviceName(ip, lookup=lookupService, listAddresses=addresses) {
+  if (typeof ip!=='string' || !privateIp(ip) ||
+      !listAddresses().some(adapter=>sameSubnet(ip,adapter.address,adapter.netmask))) return null;
+  try {
+    const {hostname}=await lookup(ip,0);
+    if (!hostname || net.isIP(hostname)) return null;
+    return hostname.replace(/\.$/,'').replace(/\.local$/i,'').trim().slice(0,80) || null;
+  } catch {
+    return null;
+  }
+}
 function bind(server, port, host) {
   return new Promise((resolve,reject) => { server.once('error',reject); server.listen({port,host,exclusive:true},()=>{server.off('error',reject);resolve();}); });
 }
@@ -32,12 +44,31 @@ function cleanHeaders(headers) {
   for(const name of ['connection','proxy-connection','proxy-authorization','keep-alive','upgrade','te','trailer','transfer-encoding']) delete result[name];
   return result;
 }
+const CLIENT_IP_HEADER = 'x-librium-client-ip';
+function relayHeaders(headers, socket, key) {
+  delete headers[CLIENT_IP_HEADER];
+  if (!key) return headers;
+  const ip = socket.remoteAddress;
+  const signature = createHmac('sha256', key).update(ip).digest('base64');
+  headers[CLIENT_IP_HEADER] = `${ip} ${signature}`;
+  return headers;
+}
 class Mobile {
-  constructor({getCertificate, listAddresses=addresses, corePort=8080, proxyPort=8080, certificatePort=8081, controlPorts=[3000,8080,8081]}) {
+  constructor({getCertificate, getRelayKey=()=>null, listAddresses=addresses, corePort=8080, proxyPort=8080, certificatePort=8081, controlPorts=[3000,8080,8081]}) {
+    this.getRelayKey=getRelayKey;
     this.getCertificate=getCertificate;this.listAddresses=listAddresses;this.corePort=corePort;this.proxyPort=proxyPort;this.certificatePort=certificatePort;this.controlPorts=controlPorts.map(Number);
     this.sockets=new Set();this.servers=[];this.active=null;this.lastClient=null;
   }
-  status() { return {enabled:!!this.active, addresses:this.listAddresses(), ...this.active, lastClient:this.lastClient}; }
+  status() {
+    return {
+      enabled: !!this.active,
+      addresses: this.listAddresses(),
+      proxyPort: this.proxyPort,
+      certificatePort: this.certificatePort,
+      ...this.active,
+      lastClient: this.lastClient,
+    };
+  }
   track(socket) { this.sockets.add(socket); socket.on('close',()=>this.sockets.delete(socket));socket.on('error',()=>{}); }
   async enable(address) {
     if(this.active) {if(this.active.address===address)return this.status();throw Error(i18n.t('lan.busy'));}
@@ -60,7 +91,8 @@ class Mobile {
       if(url.hostname===address && Number(url.port)===this.certificatePort){serveCertificate(req,res,url.pathname);return;}
       if(blockedPort(this.controlPorts,url.port||80)){res.writeHead(403);res.end('Local control ports are not available through the phone proxy');return;}
       this.lastClient=req.socket.remoteAddress;
-      const upstream=http.request({hostname:'127.0.0.1',port:this.corePort,path:req.url,method:req.method,headers:{...cleanHeaders(req.headers),host:url.host},agent:false},response=>{
+      const headers=relayHeaders({...cleanHeaders(req.headers),host:url.host},req.socket,this.getRelayKey());
+      const upstream=http.request({hostname:'127.0.0.1',port:this.corePort,path:req.url,method:req.method,headers,agent:false},response=>{
         res.writeHead(response.statusCode,cleanHeaders(response.headers));response.pipe(res);
         response.on('error',()=>res.destroy());
       });
@@ -73,7 +105,8 @@ class Mobile {
       let authority;try{authority=new URL('http://'+req.url);if(!/^\d+$/.test(req.url.split(':').pop()) || authority.username || authority.password || authority.pathname!=='/' || authority.search || authority.hash || !authority.port && !req.url.endsWith(':80'))throw Error();}catch{client.end('HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n');return;}
       if(blockedPort(this.controlPorts,authority.port||80)){client.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');return;}
       this.lastClient=client.remoteAddress;
-      const upstream=http.request({hostname:'127.0.0.1',port:this.corePort,method:'CONNECT',path:req.url,headers:{host:req.url},agent:false});
+      const headers=relayHeaders({host:req.url},client,this.getRelayKey());
+      const upstream=http.request({hostname:'127.0.0.1',port:this.corePort,method:'CONNECT',path:req.url,headers,agent:false});
       upstream.setTimeout(15000,()=>upstream.destroy(Error('CONNECT timeout')));
       upstream.on('socket',socket=>this.track(socket));
       upstream.on('connect',(response,socket,upstreamHead)=>{
@@ -96,4 +129,4 @@ class Mobile {
   }
   async disable(){for(const socket of this.sockets)socket.destroy();await Promise.all(this.servers.map(server=>new Promise(resolve=>server.close(resolve))));this.servers=[];this.active=null;this.lastClient=null;return this.status();}
 }
-module.exports={Mobile,addresses,sameSubnet,privateIp};
+module.exports={Mobile,addresses,sameSubnet,privateIp,deviceName};

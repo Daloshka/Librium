@@ -79,6 +79,12 @@ mark{background:#7a5a12;color:#fff3c4;border-radius:2px}
 
 /* Filter bar: toggles for type, method and status, the typed conditions as chips, the filter session on the right */
 .filterbar{display:flex;align-items:center;flex-wrap:wrap;gap:4px 6px;padding:3px 8px;min-height:28px;background:var(--bar);border-bottom:1px solid var(--line);font-size:11px}
+.device-filter{display:inline-flex;align-items:center;gap:5px;color:var(--dim)}
+.device-filter select{height:20px;max-width:185px;font-size:11px}
+#device-rename{padding:0 5px;margin-left:-4px}
+#device-dialog{width:360px}
+#device-name{display:block;width:100%;margin-top:5px}
+#device-dialog .dialog-actions{text-align:right}
 .seg{display:flex;gap:2px}
 .seg+.seg{padding-left:7px;border-left:1px solid var(--line-2)}
 .seg button,.filter-chip,.filterbar .quiet{height:20px;padding:0 7px;font-size:11px;border-radius:4px}
@@ -170,6 +176,7 @@ main{display:flex;flex:1;min-height:0}
 .selection .star-toggle.on,.selection .star-toggle:hover{color:var(--amber)}
 .selection .inspector-close{font-size:16px}
 .selection-time{flex:none;color:var(--dim);white-space:nowrap}
+#selection-device{flex:0 1 auto;max-width:25%;min-width:0;overflow:hidden;text-overflow:ellipsis}
 .selection-geo{flex-basis:100%;min-width:0;padding-bottom:2px;color:var(--dim);cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .selection-geo:hover{color:var(--text)}
 .inspect-tools{display:flex;align-items:center;gap:8px;height:28px;padding:0 8px;border-bottom:1px solid var(--line);flex:none}
@@ -310,6 +317,8 @@ footer{display:flex;align-items:center;justify-content:space-between;gap:12px;he
 .connection,.foot-right{display:flex;align-items:center;gap:7px;min-width:0}
 .foot-right{gap:14px}
 .connection code{margin-left:4px;padding-left:10px;border-left:1px solid var(--line-2);font:11px var(--mono);color:var(--text)}
+#phone-shortcut{height:17px;padding:0 6px;font-size:11px;white-space:nowrap}
+#phone-shortcut-address:not(:empty){margin-left:6px;font:11px var(--mono)}
 #dot{width:7px;height:7px;border-radius:50%;background:var(--faint)}
 #dot.live{background:var(--green)}#dot.off{background:var(--red)}
 .tweaks{height:16px;margin-left:6px;padding:0 8px;border:1px solid #6d5722;border-radius:8px;background:#3b3018;color:var(--amber);font-size:10px;line-height:1}

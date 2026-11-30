@@ -15,6 +15,7 @@ pub struct Search {
     pub method: String,
     pub status: String,
     pub traffic_type: String,
+    pub client_ip: String,
     pub sort: String,
     pub order: String,
     pub rules: Vec<Rule>,
@@ -31,6 +32,37 @@ mod tests {
             "request":{"headers":[],"text":"","base64":"","size":0,"complete":true,"truncated":false},
             "response":{"headers":[["content-type","image/png"]],"text":"png","base64":"cG5n","size":3,"complete":true,"truncated":false}
         })).unwrap()
+    }
+    #[test]
+    fn device_filter_keeps_existing_rows_and_applies_to_stats_and_deletes() {
+        let dir = std::env::temp_dir().join(format!("librium-devices-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir(&dir).unwrap();
+        let store = Store::open(&dir.join("history.sqlite3")).unwrap();
+        let mut local = saved(1);
+        let mut phone = saved(2);
+        local.summary.client_ip = Some("127.0.0.1".parse().unwrap());
+        phone.summary.client_ip = Some("192.168.1.20".parse().unwrap());
+        store.save(&[local, phone, saved(3)], []).unwrap();
+        let query = Search {
+            client_ip: "192.168.1.20".into(),
+            ..Default::default()
+        };
+        let page = store.search(&query).unwrap();
+        assert_eq!(page.total, 3);
+        assert_eq!(page.matched, 1);
+        assert_eq!(page.rows[0].id, 2);
+        assert_eq!(page.devices, ["127.0.0.1", "192.168.1.20"]);
+        assert_eq!(store.stats(&query).unwrap()["matched"], 1);
+        let unknown = Search {
+            client_ip: "unknown".into(),
+            ..Default::default()
+        };
+        assert_eq!(store.search(&unknown).unwrap().rows[0].id, 3);
+        let mut store = store;
+        assert_eq!(store.delete_matching(&query).unwrap(), [2]);
+        assert_eq!(store.search(&Search::default()).unwrap().total, 2);
+        drop(store);
+        std::fs::remove_dir_all(dir).unwrap();
     }
     #[test]
     fn stars_and_notes_are_kept_and_searchable() {
@@ -745,6 +777,7 @@ pub struct Rule {
 #[derive(Serialize)]
 pub struct Page {
     pub rows: Vec<Summary>,
+    pub devices: Vec<String>,
     pub total: i64,
     pub matched: i64,
     pub newest: u64,
@@ -859,6 +892,9 @@ impl Store {
             // User marks: a star to find an exchange again and a note to remember why.
             db.execute_batch("BEGIN; ALTER TABLE traffic ADD COLUMN starred INTEGER NOT NULL DEFAULT 0; ALTER TABLE traffic ADD COLUMN note TEXT NOT NULL DEFAULT ''; CREATE INDEX IF NOT EXISTS traffic_starred ON traffic(starred) WHERE starred=1; COMMIT;")?;
         }
+        if !existing.iter().any(|n| n == "client_ip") {
+            db.execute_batch("BEGIN; ALTER TABLE traffic ADD COLUMN client_ip TEXT; CREATE INDEX traffic_client_ip ON traffic(client_ip, id); COMMIT;")?;
+        }
         // A process restart cannot resume an old socket, but its captured data must remain
         // inspectable instead of appearing pending forever. An error already recorded for one
         // direction is kept. Rows above `marked_id` were written by another build of Librium
@@ -903,7 +939,7 @@ impl Store {
     ) -> Result<()> {
         let tx = self.0.unchecked_transaction()?;
         {
-            let mut insert = tx.prepare_cached("INSERT OR REPLACE INTO traffic(id,method,url,host,path,status,size,search,summary,detail,kind,pending,body,elapsed,time,error,starred,note,headers) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")?;
+            let mut insert = tx.prepare_cached("INSERT OR REPLACE INTO traffic(id,method,url,host,path,status,size,search,summary,detail,kind,pending,body,elapsed,time,error,starred,note,headers,client_ip) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")?;
             for row in rows {
                 let s = &row.summary;
                 let url = url::Url::parse(&s.url).ok();
@@ -966,6 +1002,7 @@ impl Store {
                     s.starred as i64,
                     &s.note,
                     headers,
+                    s.client_ip.map(|ip| ip.to_string()),
                 ])?;
             }
             let mut start =
@@ -1144,6 +1181,15 @@ impl Store {
         if !search.method.is_empty() {
             predicates.push("method = ?".into());
             values.push(search.method.to_lowercase().into());
+        }
+        match search.client_ip.as_str() {
+            "" => {}
+            "unknown" => predicates.push("client_ip IS NULL".into()),
+            ip => {
+                let ip: std::net::IpAddr = ip.parse()?;
+                predicates.push("client_ip = ?".into());
+                values.push(ip.to_canonical().to_string().into());
+            }
         }
         // The page query gets a copy: a status class is dense, so when the page is ordered by id
         // a plain scan in id order finds 500 rows almost at once, while the index on status would
@@ -1404,8 +1450,15 @@ impl Store {
             rows.push(serde_json::from_str(&record?)?);
         }
         let newest = max_id_in(&tx)?;
+        let mut device_query = tx.prepare_cached(
+            "SELECT DISTINCT client_ip FROM traffic WHERE client_ip IS NOT NULL ORDER BY client_ip",
+        )?;
+        let devices = device_query
+            .query_map([], |r| r.get(0))?
+            .collect::<rusqlite::Result<_>>()?;
         Ok(Page {
             rows,
+            devices,
             total,
             matched,
             newest,

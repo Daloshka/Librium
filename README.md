@@ -275,6 +275,8 @@ Connect the phone and computer to the same Wi-Fi. Open **Connect → Phone**, pi
 
 In the phone's Wi-Fi settings enter the computer address shown by Librium and the proxy port `8080`. For HTTPS, install the local CA on the phone and enable full trust for it if the system asks. On Windows, allow incoming connections for Librium in the firewall for private networks. On macOS, if the firewall is on, allow incoming connections for Librium (System Settings → Network → Firewall → Options…); the system usually offers this the first time LAN access is enabled.
 
+After the first request from the phone, select its IP in the **Device** filter above the history table. The desktop app shows the network name when it can resolve one. Use the pencil next to the filter to save a custom name for that IP.
+
 Switch the proxy off on the phone when you are done. Some apps ignore the system proxy or refuse user-installed certificates, so their traffic may stay invisible.
 
 ## Ports and directories
