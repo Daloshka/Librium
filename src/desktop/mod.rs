@@ -111,6 +111,17 @@ fn run() -> Result<()> {
             let _ = events.send_event(DesktopEvent::ProxyIssue(issue));
         })
     };
+    let mut core = Some(core);
+    let mut shutdown = || {
+        let Some(core) = core.take() else {
+            return Ok(());
+        };
+        #[cfg(target_os = "macos")]
+        runtime.block_on(system_proxy.close());
+        runtime.block_on(mobile.disable());
+        app.stop.notify_one();
+        runtime.block_on(core)?
+    };
     let result = (|| {
         let smoke = std::env::args_os().any(|arg| arg == "--desktop-smoke");
         let visible = !smoke && std::env::var("LIBRIUM_HEADLESS").as_deref() != Ok("1");
@@ -250,7 +261,18 @@ fn run() -> Result<()> {
         };
         let deadline = std::time::Instant::now() + Duration::from_secs(30);
         let mut held_before = 0;
+        let mut cleanup = Ok(());
         event_loop.run_return(|event, _, control| {
+            if matches!(event, Event::LoopDestroyed) {
+                if visible && let Err(error) = preferences::save_bounds(&app.data_dir, &window) {
+                    eprintln!("Librium window bounds: {error:#}");
+                }
+                cleanup = shutdown();
+                if let Err(error) = &cleanup {
+                    eprintln!("Librium shutdown: {error:#}");
+                }
+                return;
+            }
             if smoke && std::time::Instant::now() >= deadline {
                 *control = ControlFlow::Exit;
                 return;
@@ -300,16 +322,9 @@ fn run() -> Result<()> {
                 _ => {}
             }
         });
-        if visible && let Err(error) = preferences::save_bounds(&app.data_dir, &window) {
-            eprintln!("Librium window bounds: {error:#}");
-        }
-        smoke_result.unwrap_or(Ok(()))
+        smoke_result.unwrap_or(Ok(())).and(cleanup)
     })();
-    #[cfg(target_os = "macos")]
-    runtime.block_on(system_proxy.close());
-    runtime.block_on(mobile.disable());
-    app.stop.notify_one();
-    result.and(runtime.block_on(core)?)
+    result.and(shutdown())
 }
 
 fn is_page(url: String) -> bool {
