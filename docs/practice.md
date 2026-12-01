@@ -26,7 +26,6 @@
         @echo off
         "C:\Program Files\Git\mingw64\bin\openssl.exe" %*
 
-    # папка добавлена в пользовательский PATH один раз:
     [Environment]::SetEnvironmentVariable('Path',
         [Environment]::GetEnvironmentVariable('Path','User') + ';' + "$env:USERPROFILE\bin", 'User')
 
