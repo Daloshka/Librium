@@ -95,13 +95,11 @@ const flush=()=>new Promise(resolve=>setImmediate(resolve));
   const elapsedRules=window.LibriumFilters.parse('elapsed:>1s elapsed:<=20 -elapsed:>0.5s');assert.deepEqual(JSON.parse(JSON.stringify(elapsedRules.rules)),[{field:'elapsed',op:'gte',value:'1001'},{field:'elapsed',op:'lte',value:'20'},{field:'elapsed',op:'lte',value:'500'}]);
   window.document.querySelector('[data-sort="id"]').click();await flush();assert.deepEqual(ordered(),[19,7,2]);
 
-  // The recording toggle flips the core's flag and shows it on the button.
   assert.equal(window.document.querySelector('#record').textContent,'● Recording');
   window.document.querySelector('#record').click();await flush();await flush();
   assert.equal(recordingState,false);assert.equal(window.document.querySelector('#record').textContent,'○ Not recording');assert.equal(window.document.querySelector('#record').classList.contains('off'),true);
   assert.equal(window.document.querySelector('#connection').textContent,'Proxy on, history not recorded','the header says so at once');assert.equal(window.document.querySelector('#dot').classList.contains('off'),true);
   window.document.querySelector('#record').click();await flush();await flush();assert.equal(recordingState,true);assert.equal(window.document.querySelector('#record').textContent,'● Recording');
-  // The help dialog lists the keys and every search field; ? opens it unless something is being typed.
   window.document.querySelector('#help-open').click();await flush();
   assert.equal(window.document.querySelector('#help-dialog').open,true);assert.equal(window.document.querySelectorAll('#help-keys tr').length,12);
   assert.deepEqual([...window.document.querySelectorAll('#help-syntax th')].map(e=>e.textContent).slice(0,3),['host:','path:','url:']);assert.equal(window.document.querySelectorAll('#help-syntax tr').length,16);
@@ -110,7 +108,6 @@ const flush=()=>new Promise(resolve=>setImmediate(resolve));
   assert.equal(window.document.querySelector('#help-dialog').open,true,'? opens the help');window.document.querySelector('#help-close').click();
   window.document.querySelector('#filter').focus();window.document.dispatchEvent(new window.KeyboardEvent('keydown',{key:'?',bubbles:true,cancelable:true}));await flush();
   assert.equal(window.document.querySelector('#help-dialog').open,false,'not while typing in the search box');window.document.querySelector('#filter').blur();
-  // Active traffic rules are announced in the header; the pill opens Settings.
   assert.equal(window.document.querySelector('#tweaks').hidden,false);assert.equal(window.document.querySelector('#tweaks').textContent,'mocks: 1 · header rewrites: 2');
   window.document.querySelector('#rows tr[data-id]').click();await flush();await flush();
   assert.match(window.document.querySelector('#selection').textContent,/#19/);
@@ -122,12 +119,9 @@ const flush=()=>new Promise(resolve=>setImmediate(resolve));
   window.document.querySelector('.open-url').click();await flush();assert.equal(opened,new URL(fixtures[1].url).href);
 
   assert.equal(window.document.querySelectorAll('.json-key').length,2);
-  // The Pretty tab is a tree: folding hides the children, the count stays visible.
   const tree=window.document.querySelector('.jt');assert.ok(tree,'JSON renders as a tree');
   const toggle=tree.querySelector('.jt-toggle');toggle.click();assert.equal(tree.querySelector('.jt-children').hidden,true);assert.match(tree.querySelector('.jt-summary').textContent,/2 keys/);toggle.click();assert.equal(tree.querySelector('.jt-children').hidden,false);
-  // The request pane offers the exchange as a curl command with shell quoting.
   assert.equal(window.document.querySelector('.copy-curl').hidden,false,'curl offered for an HTTP exchange');
-  // Edit and resend: the dialog is filled from the capture and sends the edited request through the bridge.
   window.document.querySelector('.replay-edit').click();await flush();
   assert.equal(window.document.querySelector('#replay-dialog').open,true);
   assert.equal(window.document.querySelector('#replay-method').value,'GET');assert.equal(window.document.querySelector('#replay-url').value,fixtures[1].url);
@@ -137,7 +131,6 @@ const flush=()=>new Promise(resolve=>setImmediate(resolve));
   assert.deepEqual(JSON.parse(JSON.stringify(replayed)),{id:19,edit:{method:'POST',url:fixtures[1].url,headers:[['accept','application/json'],['x-edited','yes']],body:'{"edited":true}'}});
   assert.equal(window.document.querySelector('#replay-dialog').open,false);
   window.document.querySelector('.replay').click();await flush();await flush();assert.equal(replayed.edit,undefined,'plain resend sends the capture unchanged');
-  // cURL commands are parsed with shell quoting; pasted into the address field they fill the editor.
   {
     const parse=text=>{const r=window.LibriumCurl.parse(text);return r&&JSON.parse(JSON.stringify(r));};
     const p=parse(`curl 'https://api.example.test/v1/items?x=1' \\\n  -X PUT \\\n  -H 'Content-Type: application/json' \\\n  -H "Authorization: Bearer a\\"b" \\\n  --data-raw '{"name":"x y"}' --compressed -sS`);
@@ -147,7 +140,6 @@ const flush=()=>new Promise(resolve=>setImmediate(resolve));
     assert.equal(parse('wget https://x.test'),null);assert.equal(parse('curl -sS'),null);
     assert.equal(parse('curl -sX DELETE https://h.test/x').method,'DELETE','bundled short flags with a trailing value option');
   }
-  // "+ Request" opens the Requests workspace with a blank request; a pasted cURL command fills it.
   {
     const q=id=>window.document.getElementById(id),input=node=>node.dispatchEvent(new window.Event('input',{bubbles:true}));
     const pairs=id=>[...q(id).querySelectorAll('.kv-row')].map(row=>[row.querySelector('.kv-name').value,row.querySelector('.kv-value').value]).filter(([name])=>name);
@@ -159,19 +151,16 @@ const flush=()=>new Promise(resolve=>setImmediate(resolve));
     assert.equal(paste.defaultPrevented,true);assert.equal(q('client-method').value,'PATCH');assert.equal(q('client-url').value,'https://api.example.test/v1/paste?a=1');
     assert.deepEqual(pairs('client-panel-headers'),[['X-From','curl'],['Content-Type','application/x-www-form-urlencoded']]);assert.deepEqual(pairs('client-panel-params'),[['a','1']],'the query shows as parameters');
     assert.equal(q('client-body').value,'{"p":1}');assert.match(q('client-error').textContent,/2 headers/);
-    // A parameter typed into the table goes into the address; one switched off leaves it.
     const blank=q('client-panel-params').querySelectorAll('.kv-row')[1];blank.querySelector('.kv-name').value='b';blank.querySelector('.kv-value').value='x y';input(blank.querySelector('.kv-name'));
     assert.equal(q('client-url').value,'https://api.example.test/v1/paste?a=1&b=x%20y');assert.equal(q('client-panel-params').querySelectorAll('.kv-row').length,3,'an empty row waits at the end');
     const off=q('client-panel-params').querySelector('.kv-row input[type=checkbox]');off.checked=false;off.dispatchEvent(new window.Event('change'));
     assert.equal(q('client-url').value,'https://api.example.test/v1/paste?b=x%20y');
     q('client-method').value='PUT';q('client-method').dispatchEvent(new window.Event('change'));q('client-url').value='https://api.example.test/v1/compose';input(q('client-url'));q('client-body').value='{"new":1}';input(q('client-body'));
     window.document.querySelector('#client-body-type [data-type="json"]').click();
-    // The answer is read back from the exchange the proxy recorded.
     fixtures.push({id:21,method:'PUT',url:'https://api.example.test/v1/compose',status:200,size:2,elapsed_ms:5,time:Date.UTC(2026,8,8,12,30,0),version:'HTTP/2',content_type:'application/json'});
     q('client-form').dispatchEvent(new window.Event('submit',{cancelable:true}));for(let i=0;i<8;i++)await flush();
     assert.deepEqual(JSON.parse(JSON.stringify(replayed)),{id:0,edit:{method:'PUT',url:'https://api.example.test/v1/compose',headers:[['X-From','curl'],['Content-Type','application/x-www-form-urlencoded']],body:'{"new":1}'}});
     assert.match(q('client-status').textContent,/^200/,'the response status is shown: '+q('client-status').textContent+' / '+q('client-content').textContent);assert.equal(q('client-open').hidden,false);
-    // The request is kept: it is in the list and comes back from storage.
     assert.match(q('client-list').textContent,/PUT.*api\.example\.test\/v1\/compose/);
     await new Promise(resolve=>setTimeout(resolve,350));assert.equal(JSON.parse(window.localStorage.getItem('librium-client-v1')).requests[0].url,'https://api.example.test/v1/compose');
     q('client-open').click();await flush();await flush();
@@ -188,9 +177,7 @@ const flush=()=>new Promise(resolve=>setImmediate(resolve));
   assert.equal(replayed.edit.body,'via shortcut','Ctrl+Enter sends the edited request');
   window.document.querySelector('.copy-curl').click();await flush();
   assert.match(copied,/^curl 'https:\/\/example\.test\/<script>alert\(1\)<\/script>' \\\n  -H 'accept: application\/json'$/);
-  // What "Copy as cURL" produces parses back into the same request.
   {const back=JSON.parse(JSON.stringify(window.LibriumCurl.parse(copied)));assert.equal(back.method,'GET');assert.equal(back.url,'https://example.test/<script>alert(1)</script>');assert.deepEqual(back.headers,[['accept','application/json']]);assert.equal(back.body,'');}
-  // Row nodes are reused between polls, so the list updates in place instead of being rebuilt.
   const firstRow=window.document.querySelector('#rows tr[data-id]');
   window.document.querySelector('#filter').dispatchEvent(new window.Event('input'));await flush();
   assert.equal(window.document.querySelector('#rows tr[data-id]'),firstRow);
@@ -209,10 +196,8 @@ const flush=()=>new Promise(resolve=>setImmediate(resolve));
   assert.equal(window.document.querySelectorAll('#rows tr[data-id]').length,1);
   window.document.querySelector('#filter').value='json';window.document.querySelector('#filter').dispatchEvent(new window.Event('input'));await flush();
   assert.deepEqual([...window.document.querySelectorAll('#rows tr[data-id]')].map(r=>r.dataset.id),['7','2'],'the media type is searchable');
-  // The search box understands conditions next to free text.
   const parsed=window.LibriumFilters.parse('api status:>=400 -host:cdn method:post size:>1kb type:json path:"/a b" id:<=100 status:4xx -size:>1mb foo:bar host:=api.example.test');
   assert.equal(parsed.text,'api foo:bar');
-  // Objects from the jsdom realm have another Object.prototype: compare by value, not by realm.
   assert.deepEqual(JSON.parse(JSON.stringify(parsed.rules)),[
     {field:'status',op:'gte',value:'400'},{field:'host',op:'not_contains',value:'cdn'},{field:'method',op:'eq',value:'post'},
     {field:'size',op:'gte',value:'1025'},{field:'type',op:'contains',value:'json'},{field:'path',op:'contains',value:'/a b'},{field:'id',op:'lte',value:'100'},
@@ -238,12 +223,10 @@ const flush=()=>new Promise(resolve=>setImmediate(resolve));
   assert.deepEqual(await typed('example status:2xx'),['19','2']);
   assert.deepEqual(await typed('nothing-like-this'),[]);assert.equal(window.document.querySelector('#empty').hidden,false);
   window.document.querySelector('#empty .empty-actions button').click();await flush();assert.equal(window.document.querySelector('#filter').value,'','the nothing-found state resets the conditions');
-  // The row menu narrows the list; a header cell copies its value on click.
   await typed('');
   const target=window.document.querySelector('[data-id="7"]');target.dispatchEvent(new window.MouseEvent('contextmenu',{bubbles:true,cancelable:true,clientX:40,clientY:40}));await flush();
   const menu=window.document.querySelector('#row-menu');assert.equal(menu.hidden,false);
   {
-    // "Intercept this host" arms the core for that host alone; the toggle then switches it off again.
     const arm=[...menu.querySelectorAll('button')].find(b=>b.textContent==='Intercept this host');assert.ok(arm,'the menu offers intercept');
     arm.click();await flush();await flush();
     assert.deepEqual(interceptState,{enabled:true,hosts:['api.example.test'],held:[],methods:[],path:'',responses:false});
@@ -252,7 +235,6 @@ const flush=()=>new Promise(resolve=>setImmediate(resolve));
   }
   assert.deepEqual([...menu.querySelectorAll('button')].map(b=>b.textContent),['Star ★','Only this host','Hide this host','Only this path','Intercept this host','Stop recording this host','Only DELETE','Only status 404','Copy URL','Compare with #19','Copy as fetch','Copy as Python','Copy as cURL','Mock this response','Open in Requests','Resend','Delete from the history']);
   {
-    // "Mock this response" opens an editor filled from the exchange; saving appends to the core's mocks.
     const pick=label=>[...menu.querySelectorAll('button')].find(b=>b.textContent===label);
     pick('Mock this response').click();await flush();await flush();
     const dialog=window.document.querySelector('#mock-dialog');assert.equal(dialog.open,true);
@@ -272,7 +254,6 @@ const flush=()=>new Promise(resolve=>setImmediate(resolve));
     target.dispatchEvent(new window.MouseEvent('contextmenu',{bubbles:true,cancelable:true,clientX:40,clientY:40}));await flush();assert.equal(menu.hidden,false);
   }
   {
-    // The same request as code: fetch() with method and headers, Python requests.
     const pick=label=>[...menu.querySelectorAll('button')].find(b=>b.textContent===label);
     pick('Copy as fetch').click();await flush();await flush();assert.match(copied,/^fetch\("https:\/\/api\.example\.test\/v1\/items\/7", \{\n  "method": "DELETE",\n  "headers": \[\n    \[\n      "accept",/);
     target.dispatchEvent(new window.MouseEvent('contextmenu',{bubbles:true,cancelable:true,clientX:40,clientY:40}));await flush();
@@ -280,7 +261,6 @@ const flush=()=>new Promise(resolve=>setImmediate(resolve));
     target.dispatchEvent(new window.MouseEvent('contextmenu',{bubbles:true,cancelable:true,clientX:40,clientY:40}));await flush();
   }
   {
-    // A star from the menu marks the row and the header; the note field saves on change; is:starred finds it.
     const pick=label=>[...menu.querySelectorAll('button')].find(b=>b.textContent===label);
     pick('Star ★').click();await flush();await flush();await flush();
     assert.deepEqual(marks.at(-1),[7,{starred:true}]);
@@ -312,13 +292,11 @@ const flush=()=>new Promise(resolve=>setImmediate(resolve));
   assert.deepEqual([...window.document.querySelectorAll('#rows tr[data-id]')].map(r=>r.dataset.id),['7']);
   target.dispatchEvent(new window.MouseEvent('contextmenu',{bubbles:true,cancelable:true}));await flush();
   [...menu.querySelectorAll('button')].find(b=>b.textContent==='Copy URL').click();await flush();assert.equal(copied,fixtures[2].url);
-  // Deleting a row asks the core and reloads the page without it.
   const deleted=[];const beforeDelete=window.librium.request;window.librium.request=async(path,method)=>{if(method==='DELETE'){deleted.push(path);const id=Number(path.split('/')[1]);const at=fixtures.findIndex(r=>r.id===id);if(at>=0)fixtures.splice(at,1);return null;}return beforeDelete(path,method);};
   target.dispatchEvent(new window.MouseEvent('contextmenu',{bubbles:true,cancelable:true}));await flush();
   [...menu.querySelectorAll('button')].find(b=>b.textContent==='Delete from the history').click();await flush();await flush();
   assert.deepEqual(deleted,['traffic/7']);assert.deepEqual([...window.document.querySelectorAll('#rows tr[data-id]')].map(r=>r.dataset.id),[],'the deleted row is gone from the filtered page');
   window.librium.request=beforeDelete;fixtures.splice(2,0,{id:7,method:'DELETE',url:'https://api.example.test/v1/items/7',status:404,size:0,elapsed_ms:8,time:0,content_type:'application/vnd.api+json'});
-  // "Delete matching" sends the list's own query as a DELETE, after a confirmation.
   await typed('host:=api.example.test');
   const purges=[];const beforePurge=window.librium.request;window.librium.request=async(path,method)=>{if(method==='DELETE'){purges.push(path);return {deleted:2};}return beforePurge(path,method);};
   window.confirm=()=>false;window.document.querySelector('.delete-matching').click();await flush();assert.equal(purges.length,0,'declining the confirmation deletes nothing');
@@ -327,17 +305,14 @@ const flush=()=>new Promise(resolve=>setImmediate(resolve));
   assert.deepEqual(JSON.parse(JSON.stringify(purgeQuery.rules)),[{field:'host',op:'eq',value:'api.example.test'}]);assert.equal(purgeQuery.offset,undefined,'no paging in a delete');
   window.librium.request=beforePurge;await typed('');
   await typed('');
-  // Follow mode opens the newest row on every reload of the newest page.
   await typed('');window.document.querySelector('#follow').click();await flush();await flush();await flush();
   assert.equal(window.document.querySelector('#follow').classList.contains('active'),true);assert.match(window.document.querySelector('.selection-id').textContent,/#19/,'the newest row is opened');
   window.document.querySelector('#follow').click();await flush();assert.equal(window.localStorage.getItem('librium-follow'),'0');
-  // Ignored hosts: the dialog shows the core's list and saves a cleaned one.
   window.document.querySelector('#settings-open').click();await flush();await flush();
   assert.equal(window.document.querySelector('#settings-dialog').open,true,'the gear opens the settings');
   assert.equal(window.document.querySelector('#ignore-hosts').value,'*.telemetry.test');
   window.document.querySelector('#ignore-hosts').value='*.telemetry.test\n  CDN.Example.com \n\nbad host';
   window.document.querySelector('#ignore-save').click();await flush();assert.equal(savedSettings,null);assert.match(window.document.querySelector('#ignore-state').textContent,/bad host/);
-  // Header rewrites: shown as lines, parsed back into rules, a malformed line is refused before anything is sent.
   assert.equal(window.document.querySelector('#rewrite-rules').value,'api.example.test x-debug: 1');
   window.document.querySelector('#rewrite-rules').value='api.example.test x-debug: 1\n* Authorization: Bearer abc def\nbad line';
   window.document.querySelector('#rewrite-save').click();await flush();assert.equal(savedSettings,null);assert.match(window.document.querySelector('#rewrite-state').textContent,/bad line/);
@@ -345,32 +320,26 @@ const flush=()=>new Promise(resolve=>setImmediate(resolve));
   window.document.querySelector('#rewrite-save').click();await flush();
   assert.deepEqual(JSON.parse(JSON.stringify(savedSettings)),{rewrites:[{host:'api.example.test',name:'x-debug',value:'1',path:'*'},{host:'*',name:'authorization',value:'Bearer abc def',path:'*'},{host:'*.example.test',name:'if-none-match',value:'',path:'/v1/*'}]});
   assert.equal(window.document.querySelector('#rewrite-rules').value,'api.example.test x-debug: 1\n* authorization: Bearer abc def\n*.example.test/v1/* if-none-match: ');savedSettings=null;
-  // Response rewrites use the same editor and land in their own settings field.
   assert.equal(window.document.querySelector('#response-rewrite-rules').value,'* content-security-policy: ');
   window.document.querySelector('#response-rewrite-rules').value='* Content-Security-Policy:\napi.example.test Access-Control-Allow-Origin: *';
   window.document.querySelector('#response-rewrite-save').click();await flush();
   assert.deepEqual(JSON.parse(JSON.stringify(savedSettings)),{response_rewrites:[{host:'*',name:'content-security-policy',value:'',path:'*'},{host:'api.example.test',name:'access-control-allow-origin',value:'*',path:'*'}]});
   assert.match(window.document.querySelector('#response-rewrite-state').textContent,/2/);savedSettings=null;
-  // Delays: `host ms` lines, refused before sending when out of range.
   assert.equal(window.document.querySelector('#delay-rules').value,'slow.example.test 1500');
   window.document.querySelector('#delay-rules').value='slow.example.test 1500\n* 0';
   window.document.querySelector('#delay-save').click();await flush();assert.equal(savedSettings,null);assert.match(window.document.querySelector('#delay-state').textContent,/\* 0/);
   window.document.querySelector('#delay-rules').value='Slow.example.test 1500\n*/api/* 300';
   window.document.querySelector('#delay-save').click();await flush();
   assert.deepEqual(JSON.parse(JSON.stringify(savedSettings)),{delays:[{host:'slow.example.test',ms:1500,path:'*'},{host:'*',ms:300,path:'/api/*'}]});assert.equal(window.document.querySelector('#delay-rules').value,'slow.example.test 1500\n*/api/* 300');savedSettings=null;
-  // Rules travel as one file through the bridge; the state line reports what happened.
   assert.equal(window.document.querySelector('#rules-export').hidden,false);
   window.document.querySelector('#rules-export').click();await flush();await flush();assert.match(window.document.querySelector('#rules-state').textContent,/rules\.json/);
   window.document.querySelector('#rules-import').click();await flush();await flush();await flush();assert.match(window.document.querySelector('#rules-state').textContent,/mocks, delays/);assert.deepEqual(rulesIo,['export','import']);
-  // Mocks are listed in the settings dialog; deleting one saves the rest.
   assert.deepEqual([...window.document.querySelectorAll('#mock-list .mock-where')].map(e=>e.textContent),['GET api.example.test/v1/items/*']);
-  // Edit reopens the editor on that mock; saving replaces it in place and refreshes the list.
   window.document.querySelector('#mock-list .mock-row button').click();await flush();
   assert.equal(window.document.querySelector('#mock-dialog').open,true);assert.equal(window.document.querySelector('#mock-path').value,'/v1/items/*');assert.match(window.document.querySelector('#mock-note').textContent,/replace/);
   window.document.querySelector('#mock-status').value='204';window.document.querySelector('#mock-form').dispatchEvent(new window.Event('submit',{cancelable:true}));await flush();await flush();await flush();
   assert.deepEqual(JSON.parse(JSON.stringify(savedSettings)),{mocks:[{host:'api.example.test',path:'/v1/items/*',method:'GET',status:204,content_type:'application/json',body:'[]',enabled:true}]},'replaced, not appended');
   assert.match(window.document.querySelector('#mock-list .mock-status').textContent,/204/);savedSettings=null;
-  // The checkbox switches a mock off without deleting it.
   const mockToggle=window.document.querySelector('#mock-list .mock-row input[type=checkbox]');assert.equal(mockToggle.checked,true);mockToggle.checked=false;mockToggle.dispatchEvent(new window.Event('change'));await flush();await flush();
   assert.equal(JSON.parse(JSON.stringify(savedSettings)).mocks[0].enabled,false,'the mock is saved switched off');assert.equal(window.document.querySelector('#mock-list .mock-row').classList.contains('off'),true);savedSettings=null;
   [...window.document.querySelectorAll('#mock-list .mock-row button')].at(-1).click();await flush();await flush();
@@ -381,11 +350,9 @@ const flush=()=>new Promise(resolve=>setImmediate(resolve));
   assert.match(window.document.querySelector('#ignore-state').textContent,/2 patterns/);
   window.document.querySelector('#filters-close').click();
   assert.equal(window.document.querySelector('#export-redact').checked,true,'credentials are masked by default');
-  // The split and the hand-picked tabs are remembered for the next start.
   window.document.querySelector('#divider').dispatchEvent(new window.KeyboardEvent('keydown',{key:'ArrowRight',cancelable:true}));
   assert.equal(window.localStorage.getItem('librium-split'),'42');
   assert.equal(JSON.parse(window.localStorage.getItem('librium-modes')).response,'headers','the last hand-picked response tab is remembered');
-  // Each condition is a chip of its own; removing one rewrites the search text.
   await typed('example status:2xx -method:post');
   assert.deepEqual([...window.document.querySelectorAll('.filter-chip')].map(c=>c.textContent),['Search: example ×','status:2xx ×','-method:post ×']);
   window.document.querySelectorAll('.filter-chip')[1].click();await flush();
@@ -402,7 +369,6 @@ const flush=()=>new Promise(resolve=>setImmediate(resolve));
   assert.equal(window.document.querySelector('#rows tr[data-id]').dataset.id,'7');
   window.document.querySelector('.filter-chip').click();await flush();
   assert.equal(window.document.querySelectorAll('#rows tr[data-id]').length,3);
-  // A large history is paged, and a filtered old entry remains discoverable.
   for(let id=20;id<=1100;id++)fixtures.push({id,method:'GET',url:`https://example.test/${id}`,status:200,size:1,time:0});
   window.document.querySelector('#page-live').click();await flush();
   assert.equal(window.document.querySelectorAll('#rows tr[data-id]').length,500);
@@ -411,7 +377,7 @@ const flush=()=>new Promise(resolve=>setImmediate(resolve));
   window.document.querySelector('#filter').value='/v1/events';window.document.querySelector('#filter').dispatchEvent(new window.Event('input'));await flush();
   assert.equal(window.document.querySelector('#rows tr[data-id]').dataset.id,'2');
   const originalRequest=window.librium.request;
-  window.librium.request=async path=>path==='traffic/2'?{summary:fixtures[0],request:{headers:[],text:'',base64:'',size:0,complete:true},response:{headers:[['content-type','image/png']],text:'',base64:readFileSync('desktop/assets/icon.png').toString('base64'),size:1234,complete:true,truncated:false}}:originalRequest(path);
+  window.librium.request=async path=>path==='traffic/2'?{summary:fixtures[0],request:{headers:[],text:'',base64:'',size:0,complete:true},response:{headers:[['content-type','image/png']],text:'',base64:readFileSync('assets/icon.png').toString('base64'),size:1234,complete:true,truncated:false}}:originalRequest(path);
   window.document.querySelector('#rows tr[data-id]').click();await flush();await flush();
   assert.equal(response.querySelector('[data-mode="image"]').classList.contains('active'),true);
   assert.equal(response.querySelector('.image-preview img').getAttribute('src'),'blob:test-image');
@@ -432,7 +398,6 @@ const flush=()=>new Promise(resolve=>setImmediate(resolve));
   assert.equal(response.querySelector('audio'),player,'changing request tabs must not restart audio');
   window.document.querySelector('[data-id="1101"]').click();await flush();await flush();
   assert.ok(response.querySelector('.image-preview img'));assert.equal(response.querySelector('svg'),null,'SVG must be an image, not injected document markup');
-  // Brotli is beyond DecompressionStream: the bridge decodes it and the JSON view still works.
   fixtures.push({id:1150,method:'GET',url:'https://example.test/compressed.json',status:200,size:20,time:0,content_type:'application/json'});
   const beforeBrotli=window.librium.request;let decodeCalls=[];
   window.librium.request=async path=>path==='traffic/1150'?{summary:fixtures.find(r=>r.id===1150),request:{headers:[],text:'',base64:'',size:0,complete:true},response:{headers:[['content-type','application/json'],['content-encoding','br']],text:'\u0001garbage',base64:Buffer.from('not-really-brotli').toString('base64'),size:17,complete:true,truncated:false}}:beforeBrotli(path);
@@ -444,11 +409,9 @@ const flush=()=>new Promise(resolve=>setImmediate(resolve));
   assert.deepEqual(decodeCalls,[[1150,'response']]);
   assert.match(response.querySelector('.content').textContent,/"br": true/);assert.equal(response.querySelectorAll('.json-key').length,1);
   assert.match(response.querySelector('.notice').textContent,/br/);
-  // A row with a transfer error is flagged in the list.
   fixtures.push({id:1155,method:'GET',url:'https://example.test/cut.bin',status:200,size:100,time:0,error:'Transfer interrupted before the full body arrived'});
   window.document.querySelector('#filter').value='cut.bin';window.document.querySelector('#filter').dispatchEvent(new window.Event('input'));await flush();
   const flagged=window.document.querySelector('[data-id="1155"]');assert.ok(flagged.classList.contains('flagged'));assert.match(flagged.querySelector('.status').title,/Transfer interrupted|Передача прервана/);
-  // While a body streams, the preview is not reported as "stored partially".
   fixtures.push({id:1160,method:'GET',url:'https://example.test/big.bin',status:200,size:5000000,time:0,content_type:'application/octet-stream'});
   const beforeStreaming=window.librium.request;
   window.librium.request=async path=>path==='traffic/1160'?{summary:{...fixtures.find(r=>r.id===1160),finished:false},request:{headers:[],text:'',base64:'',size:0,complete:true},response:{headers:[['content-type','application/octet-stream']],text:'xxxx',base64:Buffer.from('xxxx').toString('base64'),size:5000000,complete:false,truncated:true}}:beforeStreaming(path);
@@ -456,7 +419,6 @@ const flush=()=>new Promise(resolve=>setImmediate(resolve));
   window.document.querySelector('[data-id="1160"]').click();await flush();await flush();await flush();
   assert.match(response.querySelector('.pane-state').textContent,/streaming/);
   assert.doesNotMatch(response.querySelector('.notice').textContent,/stored partially/);
-  // Params and Cookies tabs: query string, form fields, cookies sent and set.
   fixtures.push({id:1170,method:'POST',url:'https://example.test/login?next=%2Fhome&lang=en',status:200,size:2,time:0,content_type:'text/html'});
   const beforeParams=window.librium.request;
   window.librium.request=async path=>path==='traffic/1170'?{summary:{...fixtures.find(r=>r.id===1170),finished:true},request:{headers:[['content-type','application/x-www-form-urlencoded'],['cookie','session=abc; theme=dark']],text:'user=neo&pass=x%26y',base64:Buffer.from('user=neo&pass=x%26y').toString('base64'),size:19,complete:true,truncated:false},response:{headers:[['content-type','text/html'],['set-cookie','session=def; Path=/; HttpOnly; Secure; SameSite=Lax']],text:'ok',base64:Buffer.from('ok').toString('base64'),size:2,complete:true,truncated:false}}:beforeParams(path);
@@ -487,7 +449,6 @@ const flush=()=>new Promise(resolve=>setImmediate(resolve));
   window.document.querySelector('#filter-session').value=wsSession;window.document.querySelector('#filter-session').dispatchEvent(new window.Event('change'));await flush();assert.equal(window.document.querySelector('#traffic-type').value,'ws');
   window.document.querySelector('#session-rename').click();window.document.querySelector('#session-name').value='Sockets';window.document.querySelector('#session-form').dispatchEvent(new window.Event('submit',{cancelable:true}));await flush();assert.match(window.document.querySelector('#filter-session').textContent,/Sockets/);
   window.confirm=()=>true;window.document.querySelector('#session-delete').click();await flush();assert.equal(window.document.querySelector('#filter-session').options.length,1);assert.equal(window.document.querySelector('#filter').value,'redirect-source');
-  // Suggestions under the search box: fields while typing, values once a field has its colon; the keys accept them.
   {
     const box=window.document.querySelector('#filter'),list=window.document.querySelector('#suggest');
     const key=name=>box.dispatchEvent(new window.KeyboardEvent('keydown',{key:name,bubbles:true,cancelable:true}));
@@ -507,7 +468,6 @@ const flush=()=>new Promise(resolve=>setImmediate(resolve));
     await typed('-me');assert.deepEqual(labels(),['-method:']);
     await typed('status:');assert.deepEqual(labels().slice(0,4),['2xx','3xx','4xx','5xx']);
     await typed('is:');assert.deepEqual(labels(),['error','pending','starred','mock']);await typed('hea');assert.deepEqual(labels(),['header:']);await typed('fr');assert.deepEqual(labels(),['frame:']);
-    // The rule builder offers only contains / not contains for frames.
     window.document.querySelector('#rule-field').value='frame';window.document.querySelector('#rule-field').dispatchEvent(new window.Event('change'));
     assert.deepEqual([...window.document.querySelectorAll('#rule-op option')].map(o=>o.value),['contains','not_contains']);
     window.document.querySelector('#rule-field').value='host';window.document.querySelector('#rule-field').dispatchEvent(new window.Event('change'));
@@ -516,7 +476,6 @@ const flush=()=>new Promise(resolve=>setImmediate(resolve));
     await typed('si');assert.equal(list.hidden,false);key('Escape');assert.equal(list.hidden,true);assert.equal(box.value,'si','Escape closes the list first');key('Escape');await flush();assert.equal(box.value,'','the second Escape clears the box');
     box.blur();assert.equal(list.hidden,true);
   }
-  // The summary dialog aggregates the current search; a host row narrows the search to that host.
   {
     await typed('');window.document.querySelector('#stats-open').click();await flush();await flush();
     const dialog=window.document.querySelector('#stats-dialog');assert.equal(dialog.open,true);
@@ -533,7 +492,6 @@ const flush=()=>new Promise(resolve=>setImmediate(resolve));
     assert.equal(window.document.querySelector('#filter').value,'status:4xx','a status class chip narrows the search');assert.equal(dialog.open,false);
     await typed('');
   }
-  // A host condition elsewhere in the box narrows the values offered for the other fields.
   {
     const box=window.document.querySelector('#filter'),list=window.document.querySelector('#suggest');
     const labels=()=>list.hidden?[]:[...list.querySelectorAll('.suggest-item b')].map(b=>b.textContent);
@@ -543,7 +501,6 @@ const flush=()=>new Promise(resolve=>setImmediate(resolve));
     assert.match(list.querySelector('.suggest-foot').textContent,/Tab/);
     await typed('');box.blur();
   }
-  // Searches run on purpose (Enter, or leaving the box) come back as recent ones when the box is empty.
   {
     const box=window.document.querySelector('#filter'),list=window.document.querySelector('#suggest');
     const key=name=>box.dispatchEvent(new window.KeyboardEvent('keydown',{key:name,bubbles:true,cancelable:true}));
@@ -558,10 +515,9 @@ const flush=()=>new Promise(resolve=>setImmediate(resolve));
     assert.deepEqual(JSON.parse(window.localStorage.getItem('librium-recent-searches')),['host:api status:4xx','is:error'],'the picked one moves to the front');
     await typed('');box.blur();window.localStorage.removeItem('librium-recent-searches');
   }
-  // Intercept: the toggle arms the core, a held request fills the panel, the decision carries the edits.
   {
     const q=id=>window.document.querySelector('#'+id);
-    window.librium.request=pristineRequest;// earlier blocks left single-argument wrappers behind
+    window.librium.request=pristineRequest;
     q('intercept').click();await flush();await flush();
     assert.equal(interceptState.enabled,true);assert.equal(q('intercept-panel').hidden,false);assert.equal(q('intercept-editor').hidden,true,'nothing held yet');assert.equal(q('intercept-waiting').hidden,false);
     assert.match(q('intercept').textContent,/Intercept/);assert.equal(q('intercept').getAttribute('aria-pressed'),'true');
@@ -598,18 +554,15 @@ const flush=()=>new Promise(resolve=>setImmediate(resolve));
     q('intercept-forward').click();await flush();await flush();assert.equal(decisions.at(-1)[0],9,'the decision goes to the picked one');
     assert.equal(q('intercept-url').value,'https://api.example.test/first','then the queue falls back to the first');assert.equal(q('intercept-queue').hidden,true);
     q('intercept-drop').click();await flush();await flush();
-    // A held response: status instead of method, the URL is not editable, the decision carries the status.
     q('intercept-responses').checked=true;q('intercept-responses').dispatchEvent(new window.Event('change'));await flush();await flush();
     assert.equal(interceptState.responses,true,'the responses flag goes with the rules');
     interceptState.held=[{id:7,kind:'response',time:0,method:'GET',url:'https://api.example.test/v1/items',status:200,headers:[['content-type','application/json'],['content-encoding','gzip']],text:'{"ok":true}',base64:'',size:40,truncated:false,decoded:true}];
     q('intercept-hosts').dispatchEvent(new window.Event('change'));await flush();await flush();
     assert.equal(q('intercept-status').hidden,false);assert.equal(q('intercept-method').hidden,true);assert.equal(q('intercept-url').readOnly,true);assert.equal(q('intercept-status').value,'200');assert.match(q('intercept-note').textContent,/decoded|распакован/);
-    // The held response, as edited, can be saved as a mock.
     assert.equal(q('intercept-mock').hidden,false);q('intercept-status').value='503';q('intercept-body').value='{"ok":false}';q('intercept-mock').click();await flush();
     assert.equal(q('mock-dialog').open,true);assert.equal(q('mock-host').value,'api.example.test');assert.equal(q('mock-path').value,'/v1/items');assert.equal(q('mock-method').value,'GET');
     assert.equal(q('mock-status').value,'503');assert.equal(q('mock-type').value,'application/json');assert.equal(q('mock-body').value,'{"ok":false}');
     q('mock-cancel').click();assert.equal(q('mock-dialog').open,false);
-    // Ctrl/⌘ M mocks the selected exchange.
     window.document.dispatchEvent(new window.KeyboardEvent('keydown',{key:'m',ctrlKey:true,shiftKey:true,bubbles:true,cancelable:true}));await flush();await flush();
     assert.equal(q('mock-dialog').open,true,'Ctrl Shift M opens the mock editor for the selection');q('mock-cancel').click();
     q('intercept-status').value='404';q('intercept-body').value='{"ok":false}';
@@ -617,14 +570,12 @@ const flush=()=>new Promise(resolve=>setImmediate(resolve));
     assert.deepEqual(decisions.at(-1),[7,{action:'forward',status:404,headers:[['content-type','application/json'],['content-encoding','gzip']],text:'{"ok":false}'}]);
     q('intercept').click();await flush();await flush();assert.equal(interceptState.enabled,false);assert.equal(q('intercept-panel').hidden,true);assert.equal(q('intercept').getAttribute('aria-pressed'),'false');
   }
-  // A dropped .har goes to the bridge as its File and the count is shown; other files are left alone.
   {
     const drop=name=>{const event=new window.Event('drop',{bubbles:true,cancelable:true});Object.defineProperty(event,'dataTransfer',{value:{types:['Files'],files:[{name}]}});window.document.dispatchEvent(event);return event;};
     assert.equal(window.document.querySelector('#import').hidden,false,'the desktop bridge offers import');
     assert.equal(drop('shot.png').defaultPrevented,false);assert.equal(imports.length,0,'only HAR files are imported');
     const event=drop('session.har');await flush();await flush();
     assert.equal(event.defaultPrevented,true);assert.equal(imports[0]?.name,'session.har');assert.match(window.document.querySelector('#toast').textContent,/3/,'the count is shown');
-    // A dropped rules file (a .json that says librium_rules) goes to the rules import, not the HAR one.
     const rulesDrop=new window.Event('drop',{bubbles:true,cancelable:true});Object.defineProperty(rulesDrop,'dataTransfer',{value:{types:['Files'],files:[{name:'team.json',slice(){return {text:async()=>'{"librium_rules":1,"mocks":[]}'};}}]}});
     window.document.dispatchEvent(rulesDrop);await flush();await flush();await flush();
     assert.equal(rulesIo.at(-1),'import:team.json','the rules file went to the rules import');assert.equal(imports.length,1,'not to the HAR import');

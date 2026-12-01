@@ -75,7 +75,6 @@ mod tests {
         h.restore_json(&serde_json::to_string(&rows).unwrap())
             .unwrap();
         h.flush().unwrap();
-        // is:mock reads the flag out of the summary; the plain rows do not match it.
         let flag = |reader: &Store, value: &str| {
             reader
                 .search(&Search {
@@ -95,7 +94,6 @@ mod tests {
             assert_eq!(mocks.rows[0].id, 4);
             assert!(mocks.rows[0].mock);
             assert_eq!(flag(&reader, "0").matched, 3);
-            // header: scans the "name: value" lines of both sides.
             let header = |value: &str| {
                 reader
                     .search(&Search {
@@ -112,7 +110,6 @@ mod tests {
             assert_eq!(header("Content-Type: image/PNG"), 4, "case does not matter");
             assert_eq!(header("set-cookie"), 0);
         }
-        // frame: looks into the socket frames of an exchange.
         {
             use crate::websocket::{Event, Message};
             h.ws_event(Event::Start(3));
@@ -370,7 +367,6 @@ mod tests {
                     .matched,
                 2501
             );
-            // A second, read-only connection serves the interface without the history lock.
             let reader = Store::open_reader(&file).unwrap();
             assert_eq!(reader.search(&Search::default()).unwrap().total, 2502);
             let mut typed = saved(2503);
@@ -543,7 +539,6 @@ mod tests {
             assert!(h.storage_error.as_deref().unwrap().contains("readonly"));
             assert!(h.store.is_some(), "the store is back after a failed write");
         }
-        // Events that arrive while a write is failing keep their order behind the retried ones.
         crate::websocket::end_in(&mut shared.lock().unwrap(), 1, None);
         pragma("PRAGMA query_only=OFF");
         crate::capture::flush_shared(&shared).unwrap();
@@ -560,7 +555,6 @@ mod tests {
     fn interrupted_transfers_are_marked_at_startup_via_the_pending_flag() {
         let (dir, file) = temp_file("pending");
         {
-            // A file from a version without the flag: the migration scans it once.
             let db = Connection::open(&file).unwrap();
             db.execute_batch("CREATE TABLE traffic (id INTEGER PRIMARY KEY, method TEXT NOT NULL, url TEXT NOT NULL, host TEXT NOT NULL, path TEXT NOT NULL, status INTEGER, size INTEGER NOT NULL, search TEXT NOT NULL, summary TEXT NOT NULL, detail TEXT NOT NULL, kind TEXT);").unwrap();
             let mut old = saved(1);
@@ -622,7 +616,6 @@ mod tests {
             store
                 .save(&[streaming, failed, saved(4), half], std::iter::empty())
                 .unwrap();
-            // A row an older build wrote after us: no flag, no `finished` key, one side open.
             let mut foreign = saved(6);
             foreign.response.complete = false;
             let mut json: serde_json::Value = serde_json::to_value(&foreign).unwrap();
@@ -785,10 +778,8 @@ pub struct Page {
 
 const INTERRUPTED: &str = "Connection interrupted when Librium stopped";
 const BODY_SEARCH_LIMIT: usize = 16 * 1024;
-/// `header:` scans this many bytes of "name: value" lines per exchange, request then response.
+
 const HEADER_SEARCH_LIMIT: usize = 8 * 1024;
-/// The searchable header text of an exchange: one lowercase `name: value` line per header,
-/// request lines first, then a blank line, then the response's.
 fn header_lines(request: &[(String, String)], response: &[(String, String)]) -> String {
     let mut text = String::new();
     for (name, value) in request {
@@ -807,7 +798,6 @@ fn header_lines(request: &[(String, String)], response: &[(String, String)]) -> 
     text.to_lowercase()
 }
 
-/// The first `limit` bytes of `text`, cut at a character boundary.
 fn head(text: &str, limit: usize) -> &str {
     if text.len() <= limit {
         return text;
@@ -834,8 +824,6 @@ impl Store {
     pub fn open(path: &std::path::Path) -> Result<Self> {
         let db = Connection::open(path)?;
         db.busy_timeout(std::time::Duration::from_secs(5))?;
-        // WAL with synchronous=NORMAL survives a process crash without an fsync per commit;
-        // only a power loss can cost the last moments of traffic, and the file stays consistent.
         db.execute_batch(
             "PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL;
             CREATE TABLE IF NOT EXISTS traffic (
@@ -857,21 +845,15 @@ impl Store {
             db.execute_batch("BEGIN; ALTER TABLE traffic ADD COLUMN kind TEXT; UPDATE traffic SET kind=CASE WHEN status=101 OR EXISTS(SELECT 1 FROM json_each(detail,'$.request.headers') WHERE lower(json_extract(value,'$[0]'))='upgrade' AND lower(json_extract(value,'$[1]'))='websocket') THEN 'ws' ELSE 'http' END; CREATE INDEX IF NOT EXISTS traffic_kind ON traffic(kind,id); COMMIT;")?;
         }
         if !existing.iter().any(|n| n == "elapsed") {
-            // Time to the first response byte, for sorting and elapsed: conditions. Existing rows
-            // are filled from their summaries once, so an old history sorts correctly too.
             db.execute_batch("BEGIN; ALTER TABLE traffic ADD COLUMN elapsed INTEGER; UPDATE traffic SET elapsed=json_extract(summary,'$.elapsed_ms'); CREATE INDEX IF NOT EXISTS traffic_elapsed ON traffic(elapsed, id); COMMIT;")?;
         }
         if !existing.iter().any(|n| n == "body") {
-            // Older files have no searchable body text; rows written from now on get it.
             db.execute_batch("ALTER TABLE traffic ADD COLUMN body TEXT NOT NULL DEFAULT ''")?;
         }
         if !existing.iter().any(|n| n == "headers") {
-            // Searchable header lines; existing rows are filled from their details once.
             db.execute_batch("BEGIN; ALTER TABLE traffic ADD COLUMN headers TEXT NOT NULL DEFAULT ''; UPDATE traffic SET headers=substr(lower(coalesce((SELECT group_concat(json_extract(value,'$[0]')||': '||json_extract(value,'$[1]'),char(10)) FROM json_each(detail,'$.request.headers')),'')||char(10)||char(10)||coalesce((SELECT group_concat(json_extract(value,'$[0]')||': '||json_extract(value,'$[1]'),char(10)) FROM json_each(detail,'$.response.headers')),'')),1,8192); COMMIT;")?;
         }
         if !existing.iter().any(|n| n == "pending") {
-            // Files written before the flag existed are scanned once the slow way, parsing every
-            // detail document; from then on only flagged rows are touched at startup.
             db.execute_batch(&format!(
                 "BEGIN;
                 UPDATE traffic SET summary=json_set(summary,'$.error','{INTERRUPTED}','$.finished',json('true')), detail=json_set(detail,'$.summary.error','{INTERRUPTED}','$.summary.finished',json('true'))
@@ -883,22 +865,14 @@ impl Store {
             ))?;
         }
         if !existing.iter().any(|n| n == "error") {
-            // Request time and the error flag as indexed columns: since:/until:, is:error and the
-            // summary then run on indexes instead of parsing every summary document. After the
-            // pending migration above, so interrupted rows it marked count as errors here.
             db.execute_batch("BEGIN; ALTER TABLE traffic ADD COLUMN time INTEGER; ALTER TABLE traffic ADD COLUMN error INTEGER NOT NULL DEFAULT 0; UPDATE traffic SET time=json_extract(summary,'$.time'), error=(json_extract(summary,'$.error') IS NOT NULL); CREATE INDEX IF NOT EXISTS traffic_time ON traffic(time, id); CREATE INDEX IF NOT EXISTS traffic_error ON traffic(error) WHERE error=1; COMMIT;")?;
         }
         if !existing.iter().any(|n| n == "starred") {
-            // User marks: a star to find an exchange again and a note to remember why.
             db.execute_batch("BEGIN; ALTER TABLE traffic ADD COLUMN starred INTEGER NOT NULL DEFAULT 0; ALTER TABLE traffic ADD COLUMN note TEXT NOT NULL DEFAULT ''; CREATE INDEX IF NOT EXISTS traffic_starred ON traffic(starred) WHERE starred=1; COMMIT;")?;
         }
         if !existing.iter().any(|n| n == "client_ip") {
             db.execute_batch("BEGIN; ALTER TABLE traffic ADD COLUMN client_ip TEXT; CREATE INDEX traffic_client_ip ON traffic(client_ip, id); COMMIT;")?;
         }
-        // A process restart cannot resume an old socket, but its captured data must remain
-        // inspectable instead of appearing pending forever. An error already recorded for one
-        // direction is kept. Rows above `marked_id` were written by another build of Librium
-        // (the flag is unknown to older releases), so they get the slow check once.
         let marked: i64 = db.query_row(
             "SELECT coalesce((SELECT value FROM metadata WHERE key='marked_id'),0)",
             [],
@@ -917,8 +891,6 @@ impl Store {
         db.execute("UPDATE ws_sessions SET state='closed',error='Connection closed when Librium restarted' WHERE state='open'", [])?;
         Ok(Self(db))
     }
-    /// A read-only connection to the same file. In WAL mode it reads committed data while the
-    /// writer keeps going, so interface queries never hold up capture.
     pub fn open_reader(path: &std::path::Path) -> Result<Self> {
         let db = Connection::open_with_flags(
             path,
@@ -973,7 +945,6 @@ impl Store {
                         k.eq_ignore_ascii_case("upgrade") && v.eq_ignore_ascii_case("websocket")
                     });
                 let pending = !s.finished;
-                // Searchable text is capped per side: `body:` scans this column for the whole history.
                 let body = format!(
                     "{}\n{}",
                     head(&row.request.text, BODY_SEARCH_LIMIT),
@@ -1030,8 +1001,6 @@ impl Store {
         tx.commit()?;
         Ok(())
     }
-    /// Stores a star and/or a note on one exchange, inside its documents too so pages and
-    /// details show them. False when the id is unknown.
     pub fn mark(&self, id: u64, starred: Option<bool>, note: Option<&str>) -> Result<bool> {
         let id = i64::try_from(id)?;
         let tx = self.0.unchecked_transaction()?;
@@ -1063,8 +1032,6 @@ impl Store {
         json.map(|s| serde_json::from_str(&s).map_err(Into::into))
             .transpose()
     }
-    /// A page of frames: the newest 100 (or those before `before`) for the inspector, or the
-    /// 100 after `after`, oldest first, for an export walking a socket from its beginning.
     pub fn ws_page(
         &self,
         id: u64,
@@ -1128,13 +1095,11 @@ impl Store {
             serde_json::json!({"messages":messages,"total":total,"state":state,"error":error,"older":older,"more":more}),
         )
     }
-    /// Folds the WAL back into the database file. A read-only connection cannot do this when it
-    /// happens to be the last one closed, so the writer does it explicitly before the process ends.
     pub fn checkpoint(&self) -> Result<()> {
         self.0.execute_batch("PRAGMA wal_checkpoint(TRUNCATE)")?;
         Ok(())
     }
-    /// Removes one exchange with its socket frames; true when it existed.
+
     pub fn delete(&mut self, id: u64) -> Result<bool> {
         let tx = self.0.transaction()?;
         let id = i64::try_from(id)?;
@@ -1144,20 +1109,14 @@ impl Store {
         tx.commit()?;
         Ok(removed > 0)
     }
-    /// Deletes everything and gives the space back to the file system; the footer shows the
-    /// size, so a clear that left a large file behind would look like it did nothing.
     pub fn clear(&mut self) -> Result<()> {
         let tx = self.0.transaction()?;
         tx.execute_batch("DELETE FROM ws_messages; DELETE FROM ws_sessions; DELETE FROM traffic;")?;
         tx.commit()?;
         self.0
-            // VACUUM rewrites the file through the WAL; the checkpoint afterwards folds it back and
-            // truncates the log, so both files shrink.
             .execute_batch("VACUUM; PRAGMA wal_checkpoint(TRUNCATE);")?;
         Ok(())
     }
-    /// The WHERE clauses of a search: the general one (for counting and deleting) and the
-    /// page variant (the status class may prefer a scan), with their bound values.
     fn predicates(search: &Search) -> Result<(Vec<String>, Vec<String>, Vec<Value>)> {
         let mut predicates = vec!["1=1".to_string()];
         let mut values: Vec<Value> = vec![];
@@ -1166,7 +1125,6 @@ impl Store {
             bail!("Invalid search");
         }
         if !search.query.is_empty() {
-            // Plain words match the searchable row text and the user's note.
             predicates.push("(instr(search, ?) > 0 OR instr(lower(note), ?) > 0)".into());
             values.push(search.query.to_lowercase().into());
             values.push(search.query.to_lowercase().into());
@@ -1191,9 +1149,6 @@ impl Store {
                 values.push(ip.to_canonical().to_string().into());
             }
         }
-        // The page query gets a copy: a status class is dense, so when the page is ordered by id
-        // a plain scan in id order finds 500 rows almost at once, while the index on status would
-        // collect the whole class and sort it. The count still uses the index (the `+` disables it).
         let mut page_predicates = predicates.clone();
         if !search.status.is_empty() {
             if search.status == "pending" {
@@ -1231,22 +1186,15 @@ impl Store {
                 "status" => "status",
                 "size" => "size",
                 "elapsed" => "elapsed",
-                // Stored inside the summary; a scan, like the free-text search.
                 "type" => "json_extract(summary,'$.content_type')",
-                // The decoded text previews of both bodies; a scan as well.
                 "body" => "body",
-                // Lowercase "name: value" lines of both sides, request first.
                 "header" => "headers",
-                // Handled above (an EXISTS over ws_messages); listed so the field is known.
                 "frame" => "frame",
-                // Flags: is:error / is:pending compare these expressions with 1 or 0.
                 "error" => "error",
                 "starred" => "starred",
-                // Set by mocks only; rare, so it lives in the summary rather than a column.
                 "mock" => "coalesce(json_extract(summary,'$.mock'),0)",
                 "note" => "lower(note)",
                 "pending" => "(status IS NULL)",
-                // Milliseconds since the epoch, for since:/until: in the search box.
                 "time" => "time",
                 _ => bail!("Invalid field"),
             };
@@ -1264,7 +1212,6 @@ impl Store {
             if rule.value.is_empty() || rule.value.len() > 4096 {
                 bail!("Invalid value");
             }
-            // Socket frames live in their own table: a frame condition is an EXISTS over them.
             if rule.field == "frame" {
                 let hit = "EXISTS(SELECT 1 FROM ws_messages WHERE ws_messages.exchange_id=traffic.id AND instr(lower(json_extract(ws_messages.data,'$.text')), ?) > 0)";
                 let predicate = match rule.op.as_str() {
@@ -1300,7 +1247,7 @@ impl Store {
         }
         Ok((predicates, page_predicates, values))
     }
-    /// Removes every exchange the search matches, with their socket frames; returns the ids.
+
     pub fn delete_matching(&mut self, search: &Search) -> Result<Vec<u64>> {
         let (predicates, _, values) = Self::predicates(search)?;
         let filter = predicates.join(" AND ");
@@ -1324,8 +1271,6 @@ impl Store {
         tx.commit()?;
         Ok(ids)
     }
-    /// Aggregates over everything the search matches: totals, latency percentiles, status
-    /// classes, methods and the busiest hosts. One read transaction, like `search`.
     pub fn stats(&self, search: &Search) -> Result<serde_json::Value> {
         let (predicates, _, values) = Self::predicates(search)?;
         let filter = predicates.join(" AND ");
@@ -1401,8 +1346,6 @@ impl Store {
             "asc" => "ASC",
             _ => bail!("Invalid sort direction"),
         };
-        // Every ordering walks an index: the tiebreaker follows the direction, and a pending
-        // status (NULL) stays last both ways without an expression SQLite would have to sort by.
         let ordering = match (column, direction) {
             ("host", _) => format!("host {direction},path {direction},id {direction}"),
             ("status", "ASC") => "status ASC NULLS LAST,id ASC".to_string(),
@@ -1411,8 +1354,6 @@ impl Store {
         };
         let filter = predicates.join(" AND ");
         let scan_filter = page_predicates.join(" AND ");
-        // One read transaction, so the counts and the page describe the same snapshot
-        // even while the writer commits new traffic in between.
         let tx = self.0.unchecked_transaction()?;
         let total: i64 = tx.query_row("SELECT count(*) FROM traffic", [], |r| r.get(0))?;
         let matched = if predicates.len() == 1 {
@@ -1429,8 +1370,6 @@ impl Store {
         } else {
             search.limit.min(1000)
         } as i64;
-        // Walking the table in id order finds a page after about (offset+limit)·total/matched rows,
-        // while the index has to collect and sort all `matched` rows: pick whichever is cheaper.
         let page_filter = if scan_filter != filter
             && matched.saturating_mul(matched)
                 > (search.offset as i64 + limit).saturating_mul(total)

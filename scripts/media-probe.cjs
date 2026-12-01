@@ -1,5 +1,3 @@
-// End-to-end fixtures generated in target: capture through the running proxy,
-// then verify exact media bytes in the persistent API before Electron decoding.
 const http=require('node:http'),fs=require('node:fs'),assert=require('node:assert/strict');
 const UI_PORT=process.env.LIBRIUM_UI_PORT||3000,PROXY_PORT=process.env.LIBRIUM_PROXY_PORT||8080;
 const files={png:{file:'preview-test.png',mime:'image/png',path:'/fixtures/image.png'},ogg:{file:'audio-test.ogg',mime:'audio/ogg',path:'/fixtures/tone.ogg'},svg:{file:'svg-test.svg',mime:'image/svg+xml',path:'/preview.svg'}};

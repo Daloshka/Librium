@@ -15,7 +15,7 @@ npm run test:ui
 python3 scripts/export-source.py --check
 ```
 
-Electron and media checks are optional and need a running core; see [CONTRIBUTING.md](https://github.com/Daloshka/Librium/blob/main/CONTRIBUTING.md).
+See [CONTRIBUTING.md](https://github.com/Daloshka/Librium/blob/main/CONTRIBUTING.md) for the desktop smoke check and optional media probes.
 
 ## Checklist
 

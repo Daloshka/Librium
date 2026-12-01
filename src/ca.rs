@@ -19,7 +19,6 @@ pub fn load(dir: &Path) -> Result<(RcgenAuthority, String)> {
         params.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
         params.key_usages = vec![KeyUsagePurpose::KeyCertSign, KeyUsagePurpose::CrlSign];
         let cert = params.self_signed(&key)?;
-        // create_new prevents overwriting a CA created by another instance.
         let mut options = std::fs::OpenOptions::new();
         options.write(true).create_new(true);
         #[cfg(unix)]

@@ -11,7 +11,7 @@ Runtime data is stored outside the source tree by default. The data directory ho
 - Linux: `~/.local/share/librium`.
 - Any directory set through `LIBRIUM_DATA_DIR`, which overrides the defaults above.
 
-Electron's user-data directory holds filter sessions and diagnostic logs.
+The same data directory holds filter sessions, saved requests and UI preferences.
 
 The API listens on loopback and requires a session token. LAN access is opt-in and restricted to the selected local subnet. Only use the proxy on traffic you are authorized to inspect.
 

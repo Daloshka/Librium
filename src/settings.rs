@@ -1,5 +1,3 @@
-//! User settings the core applies while capturing. Kept in `settings.json` next to the history,
-//! changed from the interface at run time.
 use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
@@ -7,19 +5,16 @@ use std::path::Path;
 #[derive(Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
-    /// Hosts whose exchanges are proxied but not recorded, e.g. `*.google-analytics.com`.
     pub ignore_hosts: Vec<String>,
-    /// Request headers set or removed for matching hosts before a request leaves the proxy.
+
     pub rewrites: Vec<Rewrite>,
-    /// Response headers set or removed for matching hosts before the client sees the response.
+
     pub response_rewrites: Vec<Rewrite>,
-    /// Extra latency added to responses of matching hosts, to see an app on a slow network.
+
     pub delays: Vec<Delay>,
-    /// Canned responses served by the proxy itself instead of asking the origin.
+
     pub mocks: Vec<Mock>,
 }
-/// One mock: `host` and `path` are patterns (`*` wildcards, `path` ignores the query), an empty
-/// `method` matches every method; the first matching mock answers.
 #[derive(Clone, Default, Serialize, Deserialize, PartialEq, Debug)]
 #[serde(default)]
 pub struct Mock {
@@ -29,7 +24,7 @@ pub struct Mock {
     pub status: u16,
     pub content_type: String,
     pub body: String,
-    /// A switched-off mock stays in the list but answers nothing.
+
     #[serde(default = "enabled")]
     pub enabled: bool,
 }
@@ -37,25 +32,25 @@ fn enabled() -> bool {
     true
 }
 pub const MAX_MOCK_BODY: usize = 1024 * 1024;
-/// One artificial delay: `host` is a pattern like the ignore list's, `ms` up to a minute.
+
 #[derive(Clone, Default, Serialize, Deserialize, PartialEq, Debug)]
 #[serde(default)]
 pub struct Delay {
     pub host: String,
     pub ms: u64,
-    /// A path pattern like the rewrites'; `*` means every path.
+
     #[serde(default = "any_path")]
     pub path: String,
 }
 pub const MAX_DELAY_MS: u64 = 60_000;
-/// One header rewrite: `host` is a pattern like the ignore list's; an empty `value` removes the header.
+
 #[derive(Clone, Default, Serialize, Deserialize, PartialEq, Debug)]
 #[serde(default)]
 pub struct Rewrite {
     pub host: String,
     pub name: String,
     pub value: String,
-    /// A path pattern like the mocks' (`*` wildcards, query ignored); `*` means every path.
+
     #[serde(default = "any_path")]
     pub path: String,
 }
@@ -77,8 +72,6 @@ impl Settings {
         std::fs::rename(temporary, dir.join("settings.json"))?;
         Ok(())
     }
-    /// Lowercases and trims the patterns and refuses anything that could not be a host pattern,
-    /// a header name or a header value.
     pub fn normalized(mut self) -> Result<Self> {
         if self.ignore_hosts.len() > 200 {
             bail!("Too many ignored hosts");
@@ -141,9 +134,7 @@ impl Settings {
         }
         Ok(self)
     }
-    /// The mock answering this request, if any: the first one whose host, path and method match.
-    /// `path` may carry the query; a mock pattern without `?` is matched against the path alone,
-    /// one with `?` against path and query together.
+
     pub fn mock_for(&self, host: &str, method: &str, path: &str) -> Option<&Mock> {
         let host = host.to_lowercase();
         let bare = path.split('?').next().unwrap_or(path);
@@ -157,7 +148,7 @@ impl Settings {
                 && (mock.method.is_empty() || mock.method.eq_ignore_ascii_case(method))
         })
     }
-    /// The delay for a host and path: the first matching rule wins.
+
     pub fn delay_for(&self, host: &str, path: &str) -> Option<u64> {
         let host = host.to_lowercase();
         let path = path.split('?').next().unwrap_or(path);
@@ -172,11 +163,11 @@ impl Settings {
             .iter()
             .any(|pattern| wildcard(pattern, &host))
     }
-    /// The request rewrites that apply to a host and path, in the order they were written.
+
     pub fn rewrites_for(&self, host: &str, path: &str) -> Vec<&Rewrite> {
         matching(&self.rewrites, host, path)
     }
-    /// The response rewrites that apply to a host and path, in the order they were written.
+
     pub fn response_rewrites_for(&self, host: &str, path: &str) -> Vec<&Rewrite> {
         matching(&self.response_rewrites, host, path)
     }
@@ -232,7 +223,6 @@ pub(crate) fn host_pattern(pattern: &str) -> Result<String> {
     Ok(pattern)
 }
 
-/// `*` matches any run of characters; `*.example.com` also matches `example.com` itself.
 pub(crate) fn wildcard(pattern: &str, text: &str) -> bool {
     if let Some(rest) = pattern.strip_prefix("*.")
         && !rest.contains('*')

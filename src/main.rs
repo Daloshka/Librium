@@ -1,3 +1,9 @@
+#![cfg_attr(
+    all(windows, feature = "native-desktop", not(debug_assertions)),
+    windows_subsystem = "windows"
+)]
+
+mod assets;
 mod ca;
 mod capture;
 mod decode;
@@ -5,6 +11,9 @@ mod intercept;
 mod settings;
 mod storage;
 mod websocket;
+
+#[cfg(all(feature = "native-desktop", any(target_os = "macos", windows)))]
+mod desktop;
 
 #[cfg(test)]
 mod tests;
@@ -27,11 +36,7 @@ use std::sync::{Arc, Mutex};
 #[derive(Clone)]
 struct App {
     history: Shared,
-    /// Read-only connection for the interface: queries run off the history lock and off the
-    /// async workers, so a slow search never stalls capture.
     reader: Arc<Mutex<storage::Store>>,
-    /// Raised by POST /api/shutdown: the desktop app asks for a clean exit instead of killing
-    /// the process, so the last half second of traffic is flushed and the WAL is checkpointed.
     stop: Arc<tokio::sync::Notify>,
     history_path: PathBuf,
     settings: Arc<std::sync::RwLock<settings::Settings>>,
@@ -44,7 +49,24 @@ struct App {
     recording: Arc<std::sync::atomic::AtomicBool>,
 }
 
-/// Data directory: LIBRIUM_DATA_DIR, else the per-user application data directory of the platform.
+impl App {
+    fn capture(&self, ui_port: u16, proxy_port: u16) -> Capture {
+        Capture {
+            history: self.history.clone(),
+            current: None,
+            relay_key: Arc::new(aws_lc_rs::hmac::Key::new(
+                aws_lc_rs::hmac::HMAC_SHA256,
+                self.token.as_bytes(),
+            )),
+            tunnel_client_ip: None,
+            control_ports: [ui_port, proxy_port, proxy_port + 1],
+            settings: self.settings.clone(),
+            intercept: self.intercept.clone(),
+            recording: self.recording.clone(),
+        }
+    }
+}
+
 fn data_dir() -> PathBuf {
     if let Some(dir) = std::env::var_os("LIBRIUM_DATA_DIR") {
         return PathBuf::from(dir);
@@ -76,7 +98,6 @@ fn port_from_env(name: &str, default: u16, max: u16) -> Result<u16> {
 #[cfg(unix)]
 async fn shutdown() -> Result<()> {
     use tokio::signal::unix::{SignalKind, signal};
-    // Electron's child.kill() sends SIGTERM, so it must flush the history too.
     let mut term = signal(SignalKind::terminate())?;
     tokio::select! {
         result = tokio::signal::ctrl_c() => result?,
@@ -121,13 +142,13 @@ async fn protect(State(app): State<App>, req: Request, next: Next) -> Response {
     response
 }
 async fn index(State(app): State<App>) -> Html<String> {
-    Html(include_str!("../ui/index.html").replace("__TOKEN__", &app.token))
+    Html(assets::INDEX.replace("__TOKEN__", &app.token))
 }
 fn storage_error(error: impl std::fmt::Display) -> StatusCode {
     eprintln!("Librium history storage: {error}");
     StatusCode::INTERNAL_SERVER_ERROR
 }
-/// SQLite work runs on the blocking pool; the history lock is taken only for the flush.
+
 async fn blocking<T: Send + 'static>(
     task: impl FnOnce() -> anyhow::Result<T> + Send + 'static,
 ) -> Result<T, StatusCode> {
@@ -193,9 +214,6 @@ async fn detail(
     Path(id): Path<u64>,
 ) -> Result<Json<capture::SavedExchange>, StatusCode> {
     blocking(move || {
-        // A transfer still in progress lives in memory. While it streams, only the preview goes to
-        // the interface (nothing more is shown until it ends), so a large download does not cost
-        // its whole body over the API every second; the complete body follows once it is done.
         if let Some(row) = app.history.lock().unwrap().row(id) {
             return Ok(Some(row.stored()));
         }
@@ -253,9 +271,7 @@ async fn stop(State(app): State<App>) -> StatusCode {
     app.stop.notify_one();
     StatusCode::NO_CONTENT
 }
-/// Cheap enough to poll every second: no flush, no query. `disk` is what the history
-/// currently occupies, database file plus write-ahead log; `error` is set while the history
-/// cannot be written, so the interface does not mistake a frozen revision for a quiet network.
+
 async fn state(State(app): State<App>) -> Result<Json<serde_json::Value>, StatusCode> {
     blocking(move || {
         let (revision, error) = {
@@ -268,7 +284,6 @@ async fn state(State(app): State<App>) -> Result<Json<serde_json::Value>, Status
             std::fs::metadata(path).map(|m| m.len()).unwrap_or(0)
         };
         let held = app.intercept.lock().unwrap().held();
-        // Counts of the rules that change traffic, so the interface can show they are on.
         let tweaks = {
             let settings = app.settings.read().unwrap();
             serde_json::json!({
@@ -310,7 +325,7 @@ async fn put_intercept(
         .map_err(|_| StatusCode::BAD_REQUEST)?;
     Ok(StatusCode::NO_CONTENT)
 }
-/// Forwards (with edits) or drops one held request; 404 once it is no longer held.
+
 async fn decide_intercept(
     State(app): State<App>,
     Path(id): Path<u64>,
@@ -323,7 +338,7 @@ async fn decide_intercept(
         Err(StatusCode::NOT_FOUND)
     }
 }
-/// A star and/or a note on one exchange; absent fields stay as they are.
+
 #[derive(serde::Deserialize)]
 struct Mark {
     starred: Option<bool>,
@@ -349,7 +364,7 @@ async fn mark(
         Err(StatusCode::NOT_FOUND)
     }
 }
-/// Exchanges made elsewhere, from an imported HAR: appended with fresh ids.
+
 async fn import(
     State(app): State<App>,
     Json(rows): Json<Vec<capture::ImportedExchange>>,
@@ -370,8 +385,6 @@ async fn import(
 async fn get_settings(State(app): State<App>) -> Json<settings::Settings> {
     Json(app.settings.read().unwrap().clone())
 }
-/// A partial update: a field that is absent keeps its current value, so a client that knows
-/// only the ignore list cannot wipe the rewrites and vice versa.
 #[derive(serde::Deserialize)]
 struct SettingsPatch {
     ignore_hosts: Option<Vec<String>>,
@@ -425,33 +438,15 @@ async fn certificate(State(app): State<App>) -> impl IntoResponse {
     )
 }
 
-/// An embedded interface file with its media type.
 fn asset(content_type: &'static str, body: &'static str) -> axum::routing::MethodRouter<App> {
     get(move || async move { ([(header::CONTENT_TYPE, content_type)], body) })
 }
 fn router(app: App) -> Router {
-    const SCRIPT: &str = "text/javascript; charset=utf-8";
-    Router::new()
-        .route("/", get(index))
-        .route(
-            "/style.css",
-            asset("text/css; charset=utf-8", include_str!("../ui/style.css")),
-        )
-        .route("/app.js", asset(SCRIPT, include_str!("../ui/app.js")))
-        .route("/client.js", asset(SCRIPT, include_str!("../ui/client.js")))
-        .route("/i18n.js", asset(SCRIPT, include_str!("../ui/i18n.js")))
-        .route(
-            "/filters.js",
-            asset(SCRIPT, include_str!("../ui/filters.js")),
-        )
-        .route("/params.js", asset(SCRIPT, include_str!("../ui/params.js")))
-        .route(
-            "/suggest.js",
-            asset(SCRIPT, include_str!("../ui/suggest.js")),
-        )
-        .route("/curl.js", asset(SCRIPT, include_str!("../ui/curl.js")))
-        .route("/qr.js", asset(SCRIPT, include_str!("../ui/qr.js")))
-        .route("/mobile.js", asset(SCRIPT, include_str!("../ui/mobile.js")))
+    let mut router = Router::new().route("/", get(index));
+    for &(path, content_type, body) in assets::FILES.iter().filter(|(path, _, _)| *path != "/") {
+        router = router.route(path, asset(content_type, body));
+    }
+    router
         .route("/api/traffic", get(list).delete(clear))
         .route("/api/traffic-page", get(page).delete(remove_matching))
         .route("/api/traffic-stats", get(traffic_stats))
@@ -479,18 +474,34 @@ fn router(app: App) -> Router {
         .with_state(app)
 }
 
-#[tokio::main]
-async fn main() -> Result<()> {
+fn main() -> Result<()> {
     let _ = default_provider().install_default();
     tracing_subscriber::fmt()
         .with_env_filter(
             tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "warn".into()),
         )
         .init();
+    #[cfg(all(feature = "native-desktop", any(target_os = "macos", windows)))]
+    if !std::env::args_os().skip(1).any(|arg| arg == "--headless") {
+        return desktop::launch();
+    }
+    tokio::runtime::Runtime::new()?.block_on(serve(|_| {}))
+}
+
+async fn serve(ready: impl FnOnce(&App)) -> Result<()> {
     let dir = data_dir();
     let ui_port = port_from_env("LIBRIUM_UI_PORT", 3000, 65535)?;
-    // The phone certificate page uses proxy_port + 1, so the proxy cannot take the last port.
     let proxy_port = port_from_env("LIBRIUM_PROXY_PORT", 8080, 65534)?;
+    std::fs::create_dir_all(&dir)?;
+    let data_lock = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(dir.join("app.lock"))?;
+    data_lock
+        .try_lock()
+        .context("Librium is already using this data directory")?;
     let (authority, pem) = ca::load(&dir)?;
     let history_path = dir.join("history.sqlite3");
     let history = Arc::new(Mutex::new(capture::History::open(&history_path)?));
@@ -504,21 +515,7 @@ async fn main() -> Result<()> {
             .context("Cannot restore history snapshot")?;
     }
     history.lock().unwrap().flush()?;
-    let writer_history = history.clone();
-    let writer = tokio::spawn(async move {
-        loop {
-            tokio::time::sleep(std::time::Duration::from_millis(500)).await;
-            let h = writer_history.clone();
-            let _ = tokio::task::spawn_blocking(move || {
-                if let Err(error) = capture::flush_shared(&h) {
-                    eprintln!("Librium history storage: {error}");
-                }
-            })
-            .await;
-        }
-    });
     let stop_signal = Arc::new(tokio::sync::Notify::new());
-    // A damaged settings file must not keep the proxy from starting: say so and use the defaults.
     let settings = Arc::new(std::sync::RwLock::new(
         settings::Settings::load(&dir).unwrap_or_else(|error| {
             eprintln!("Librium settings: {error:#}; using the defaults");
@@ -528,10 +525,6 @@ async fn main() -> Result<()> {
     let intercept = intercept::Shared::default();
     let recording = Arc::new(std::sync::atomic::AtomicBool::new(true));
     let token = uuid::Uuid::new_v4().to_string();
-    let relay_key = Arc::new(aws_lc_rs::hmac::Key::new(
-        aws_lc_rs::hmac::HMAC_SHA256,
-        token.as_bytes(),
-    ));
     let app = App {
         history: history.clone(),
         reader,
@@ -550,7 +543,6 @@ async fn main() -> Result<()> {
         info: serde_json::json!({"version":env!("CARGO_PKG_VERSION"),"phone_lan":true,"persistent_history":true,"client_ip":true,
             "ui_port":ui_port,"proxy_port":proxy_port,"data_dir":dir.display().to_string()}),
     };
-    let router = router(app);
     let listener = tokio::net::TcpListener::bind(("127.0.0.1", ui_port))
         .await
         .with_context(|| {
@@ -565,33 +557,39 @@ async fn main() -> Result<()> {
         .with_listener(proxy_listener)
         .with_ca(authority)
         .with_rustls_connector(default_provider())
-        .with_http_handler(Capture {
-            history: history.clone(),
-            current: None,
-            relay_key,
-            tunnel_client_ip: None,
-            control_ports: [ui_port, proxy_port, proxy_port.saturating_add(1)],
-            settings: settings.clone(),
-            intercept: intercept.clone(),
-            recording: recording.clone(),
-        })
+        .with_http_handler(app.capture(ui_port, proxy_port))
         .build()
         .with_context(|| {
             format!(
                 "Cannot build proxy on 127.0.0.1:{proxy_port} (set LIBRIUM_PROXY_PORT to use another port)"
             )
         })?;
+    let writer_history = history.clone();
+    let writer = tokio::spawn(async move {
+        loop {
+            tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+            let h = writer_history.clone();
+            let _ = tokio::task::spawn_blocking(move || {
+                if let Err(error) = capture::flush_shared(&h) {
+                    eprintln!("Librium history storage: {error}");
+                }
+            })
+            .await;
+        }
+    });
+    ready(&app);
+    let router = router(app);
     println!(
         "Librium\n  UI:    http://127.0.0.1:{ui_port}\n  Proxy: 127.0.0.1:{proxy_port}\n  CA:    {}\nCtrl+C to stop",
         dir.join("ca.crt").display()
     );
-    tokio::select! {
-        result = proxy.start() => result.context("Proxy stopped")?,
-        result = axum::serve(listener, router) => result.context("UI stopped")?,
-        result = shutdown() => result?,
-        _ = stop_signal.notified() => {}
-    }
+    let result = tokio::select! {
+        result = proxy.start() => result.context("Proxy stopped"),
+        result = axum::serve(listener, router) => result.context("UI stopped"),
+        result = shutdown() => result,
+        _ = stop_signal.notified() => Ok(()),
+    };
     writer.abort();
-    capture::with_writer(&history, |history| history.close())?;
-    Ok(())
+    let close = capture::with_writer(&history, |history| history.close());
+    result.and(close)
 }

@@ -4,7 +4,7 @@
 
 **Смотри, что происходит между приложением и сетью.**
 
-Librium — современный open-source инспектор HTTP, HTTPS и WebSocket для Windows и macOS. Прокси на Rust, полноценное десктопное приложение на Electron и история в SQLite: запросы, ответы, изображения, аудио и WebSocket-сообщения собраны в одном рабочем пространстве.
+Librium — современный open-source инспектор HTTP, HTTPS и WebSocket для Windows и macOS. Прокси на Rust, настольное приложение на Wry и история в SQLite: запросы, ответы, изображения, аудио и WebSocket-сообщения собраны в одном рабочем пространстве.
 
 Разбирай API, отлаживай клиентские приложения, проверяй заголовки и изучай сетевое поведение. Цветной интерфейс помогает читать трафик, а сохранённые наборы фильтров — быстро возвращаться к нужной задаче.
 
@@ -13,7 +13,7 @@ Librium — современный open-source инспектор HTTP, HTTPS и
 [![Загрузки](https://img.shields.io/github/downloads/Daloshka/Librium/total)](https://github.com/Daloshka/Librium/releases)
 [![Лицензия MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
-**Rust + Electron · HTTP / HTTPS / WebSocket · SQLite · MIT**
+**Rust + Wry · HTTP / HTTPS / WebSocket · SQLite · MIT**
 
 [Возможности](#возможности) · [Скриншоты](#скриншоты) · [Установка](#установка) · [Настройка HTTPS](#подключение-https) · [Документация](#документация)
 
@@ -89,7 +89,7 @@ Librium — современный open-source инспектор HTTP, HTTPS и
 
 Если для выбранной версии опубликована сборка, открой раздел [Releases](https://github.com/Daloshka/Librium/releases) этого репозитория.
 
-**Windows.** Скачай `Librium.<версия>.exe` и запусти его. Portable-версия не требует установки Node.js или Rust. Для распакованной сборки сохраняй папку `win-unpacked` целиком.
+**Windows.** Скачай `Librium.<версия>.exe` и запусти его. Приложение использует Microsoft Edge WebView2 Runtime, который входит в Windows 11 и обычно уже установлен в Windows 10.
 
 **macOS.** Скачай `Librium-<версия>-arm64.dmg` (сборка для Apple Silicon; на Intel собери приложение из исходников — получится `Librium-<версия>-x64.dmg`), открой образ и перетащи Librium в «Программы». То же приложение есть и в виде `.zip`. Сборка подписана только ad-hoc, без Apple Developer ID, поэтому при первом запуске система откажется её открыть. Сними карантин с приложения:
 
@@ -121,37 +121,17 @@ scoop install librium
 
 ### Из исходников
 
-Скачай исходники через **Code → Download ZIP** и распакуй архив либо клонируй репозиторий. Открой PowerShell или терминал в папке с `package.json` и `Cargo.toml`.
+Клонируй репозиторий или распакуй архив из **Code → Download ZIP**. Открой терминал в папке с `Cargo.toml`.
 
-**Windows.** Нужны актуальный стабильный Rust, Node.js 24 или новее, Visual Studio Build Tools с инструментами C++ и Windows SDK. Для некоторых нативных зависимостей может понадобиться CMake.
-
-```powershell
-npm ci
-npm run build:core
-npm start
-```
-
-**macOS.** Нужны Xcode Command Line Tools, Rust через [rustup](https://rustup.rs) и Node.js 24 или новее (`brew install node` либо nvm).
+Нужен актуальный стабильный Rust. Для Windows установи Visual Studio Build Tools с C++ и Windows SDK и используй Rust для MSVC. Для macOS установи Xcode Command Line Tools.
 
 ```sh
-xcode-select --install
-curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
-npm ci
-npm run build:core
-npm start
+cargo run --locked
 ```
 
-Команда `npm run build:core` — обычный Node-скрипт, она одинаково работает и в PowerShell, и в терминале.
+На Windows и macOS команда открывает настольное приложение. Для запуска прокси с интерфейсом в браузере используй `cargo run --locked -- --headless`. Интерфейс слушает `127.0.0.1:3000`, прокси — `127.0.0.1:8080`.
 
-Чтобы собрать приложение для текущей системы:
-
-```sh
-npm run dist
-```
-
-Результат находится в `dist/v<версия>`: `Librium <версия>.exe` в Windows, `Librium-<версия>-arm64.dmg` (на Intel — `-x64.dmg`) и `.zip` в macOS.
-
-Только Rust-ядро: `./run.sh` (macOS и Linux), `./run.ps1` (Windows) или `cargo run --locked`. Интерфейс/API ядра слушает `127.0.0.1:3000`, прокси — `127.0.0.1:8080`; оба порта настраиваются.
+Для дистрибутива собери `cargo build --release --locked` и выполни `python3 scripts/package-native.py` (в Windows — `python`). Нужен Python 3.11 или новее. На Intel Mac добавь `--arch x64`. Скрипт сохраняет артефакты в `dist/v<версия>` и проверяет, что каждый файл меньше 40 МБ.
 
 ### Порты и каталоги
 
@@ -166,16 +146,16 @@ npm run dist
 macOS и Linux:
 
 ```sh
-LIBRIUM_PROXY_PORT=8088 npm start
+LIBRIUM_PROXY_PORT=8088 cargo run --locked
 ```
 
 Windows, PowerShell:
 
 ```powershell
-$env:LIBRIUM_PROXY_PORT=8088; npm start
+$env:LIBRIUM_PROXY_PORT=8088; cargo run --locked
 ```
 
-Приложение передаёт эти значения ядру, поэтому задавать их достаточно один раз при запуске. Актуальный адрес прокси показан в строке состояния внизу окна.
+Librium читает эти переменные при запуске. Актуальный адрес прокси показан в строке состояния внизу окна.
 
 ## Быстрый старт
 
@@ -281,10 +261,10 @@ networksetup -setsecurewebproxystate Wi-Fi off
 
 В macOS открой **«Подключение → Этот компьютер»**, добавь CA в доверенные и включи **«Захватывать HTTP и HTTPS»**. Для этого режима выключи **«Перехват»**. Кнопка **«Маршруты»** позволяет указать, какие сайты будут проходить через Librium. Исходящие соединения идут по текущему маршруту macOS. При выключении галочки или закрытии Librium временная настройка снимается. Другие способы подключения доступны в том же диалоге.
 
-В разделе **«Подключение → Этот компьютер»** кнопка **«Открыть Chrome через прокси»** запускает отдельный профиль Chrome, Chromium, Edge или Brave с флагом `--proxy-server`. Профиль хранится в каталоге данных Electron. Его можно запустить и из терминала.
+В разделе **«Подключение → Этот компьютер»** кнопка **«Открыть Chrome через прокси»** запускает отдельный профиль Chrome, Chromium, Edge или Brave с флагом `--proxy-server`. Профиль хранится в каталоге данных Librium. Его можно запустить и из терминала.
 
 ```sh
-open -na "Google Chrome" --args --proxy-server=127.0.0.1:8080 --user-data-dir="$HOME/Library/Application Support/librium-desktop/chrome-profile"
+open -na "Google Chrome" --args --proxy-server=127.0.0.1:8080 --user-data-dir="$HOME/Library/Application Support/Librium/chrome-profile"
 ```
 
 ```powershell
@@ -309,7 +289,7 @@ Firefox настраивается в собственных параметра�
 | --- | --- |
 | В истории пусто | Клиент действительно использует прокси `127.0.0.1:8080`; активные фильтры не скрывают запросы. Сам запуск Librium не перенаправляет весь трафик системы. |
 | Ошибка сертификата HTTPS | Клиент доверяет CA, созданному этой копией Librium. В некоторых клиентах нужно явно указать файл сертификата. |
-| `ECONNREFUSED 127.0.0.1:3000` | Rust-ядро не запущено или завершилось. Для запуска из исходников выполни `npm run build:core` и перезапусти приложение; проверь, что порт `3000` свободен, или задай другой через `LIBRIUM_UI_PORT`. |
+| `ECONNREFUSED 127.0.0.1:3000` | Запусти Librium и проверь, что порт `3000` свободен. Другой порт можно задать через `LIBRIUM_UI_PORT`. |
 | Порт `8080` занят другим приложением | Запусти с `LIBRIUM_PROXY_PORT=<порт>`; в клиенте укажи этот же порт. Адрес прокси показан в строке состояния внизу окна. |
 | macOS: «Librium повреждён» или «не удаётся открыть» | Сборка не подписана Apple Developer ID. Сними карантин: `xattr -dr com.apple.quarantine /Applications/Librium.app`, либо после отказа нажми «Всё равно открыть» в Системные настройки → Конфиденциальность и безопасность. |
 | Телефон не подключается | Устройства в одной сети, LAN-доступ включён, указан адрес компьютера, а брандмауэр разрешает соединения. |
@@ -327,7 +307,7 @@ Firefox настраивается в собственных параметра�
 | Linux | `~/.local/share/librium/history.sqlite3` |
 
 - Каталог можно изменить через `LIBRIUM_DATA_DIR`.
-- Сессии фильтров и журналы: каталог данных Electron (`%APPDATA%\librium-desktop` в Windows, `~/Library/Application Support/librium-desktop` в macOS).
+- Сессии фильтров, сохранённые запросы и настройки интерфейса лежат в каталоге данных Librium.
 - Для обычных HTTP-тел и каждого WebSocket-сообщения сохраняются первые 64 КиБ. Для изображений и аудио — до 32 МиБ. Сами данные передаются клиенту полностью. Тела, сжатые gzip, deflate, brotli или zstd, показываются, сохраняются и экспортируются распакованными; вкладка Hex хранит байты как есть. Распакованный текст первых 16 КиБ каждого тела хранится рядом с каждым обменом для поиска `body:`.
 - История записывается каждые полсекунды и при закрытии; в подвале показано, сколько она занимает на диске. При закрытии приложение просит ядро дописать всё перед выходом; после аварийного завершения или отключения питания последние мгновения могут не сохраниться.
 - HTTP/3/QUIC, прозрачный перехват всего трафика системы и обход certificate pinning не реализованы. Клиент должен использовать прокси и доверять CA.
@@ -341,11 +321,12 @@ Firefox настраивается в собственных параметра�
 ```sh
 cargo test --locked
 cargo clippy --locked --all-targets -- -D warnings
+npm ci
 npm run test:ui
 python3 scripts/export-source.py --check
 ```
 
-Дополнительные проверки Electron и синтетических медиа описаны в [CONTRIBUTING.md](CONTRIBUTING.md).
+Проверки настольного интерфейса и синтетических медиа описаны в [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Подготовка исходников к публикации
 

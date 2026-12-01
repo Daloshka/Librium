@@ -19,12 +19,7 @@ use std::{
 const MEMORY_CACHE: usize = 200;
 pub const PREVIEW_LIMIT: usize = 64 * 1024;
 const MEDIA_LIMIT: usize = 32 * 1024 * 1024;
-// WebSocket frames wait for the next flush. If the database keeps failing, the oldest frames
-// are dropped once this many bytes are queued; session starts and ends are always kept, since a
-// frame without its session row would never be stored at all.
 const WS_PENDING_BYTES: usize = 64 * 1024 * 1024;
-// A client that goes away while the upstream is still silent leaves no trace in the handler
-// callbacks, so an exchange without any response is given up after this long.
 const RESPONSE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30 * 60);
 
 #[derive(Default, Serialize)]
@@ -35,9 +30,9 @@ pub struct Payload {
     #[serde(skip)]
     limit: usize,
     pub size: usize,
-    /// Every byte arrived.
+
     pub complete: bool,
-    /// No more bytes will arrive: complete, failed, or the stream was dropped.
+
     #[serde(skip)]
     ended: bool,
 }
@@ -81,16 +76,16 @@ pub struct Exchange {
     pub time: u64,
     pub method: String,
     pub url: String,
-    /// Protocol the client spoke to the proxy, e.g. "HTTP/2"; the upstream leg may differ.
+
     pub version: String,
-    /// Response media type without parameters, lowercase, e.g. "application/json".
+
     pub content_type: String,
     pub status: Option<u16>,
     pub elapsed_ms: Option<u128>,
     pub error: Option<String>,
     pub request: Payload,
     pub response: Payload,
-    /// Marked by the user: a star to find it again, a note to remember why.
+
     pub starred: bool,
     pub note: String,
     pub mock: bool,
@@ -114,15 +109,13 @@ pub struct Summary {
     pub elapsed_ms: Option<u128>,
     pub size: usize,
     pub error: Option<String>,
-    /// Nothing about this exchange will change any more. Rows written before the flag existed
-    /// are static by definition, so a missing value reads as true.
     #[serde(default = "finished_default")]
     pub finished: bool,
     #[serde(default)]
     pub starred: bool,
     #[serde(default)]
     pub note: String,
-    /// Answered by a mock instead of the origin.
+
     #[serde(default)]
     pub mock: bool,
 }
@@ -130,15 +123,11 @@ fn finished_default() -> bool {
     true
 }
 impl Exchange {
-    /// Everything captured so far, whatever its state; the API prefers `stored`, which previews
-    /// a body that is still streaming.
     #[cfg(test)]
     pub fn saved(&self) -> SavedExchange {
         self.saved_within(usize::MAX)
     }
-    /// What goes to disk. While an exchange is still streaming only the preview is stored,
-    /// so a large download is not re-encoded and rewritten on every flush; the full body
-    /// is written once when the transfer ends. The inspector reads streaming rows from memory.
+
     pub fn stored(&self) -> SavedExchange {
         self.saved_within(if self.streaming() {
             PREVIEW_LIMIT
@@ -146,14 +135,14 @@ impl Exchange {
             usize::MAX
         })
     }
-    /// Both directions have ended; an error on one side does not stop the other from streaming.
+
     pub fn finished(&self) -> bool {
         self.request.ended && self.response.ended
     }
     pub fn streaming(&self) -> bool {
         !self.finished()
     }
-    /// Changed since the last successful write.
+
     #[cfg(test)]
     pub fn unsaved(&self) -> bool {
         self.dirty
@@ -189,28 +178,21 @@ impl Exchange {
 
 #[derive(Default)]
 pub struct History {
-    /// Ordered by id: exchanges are appended as they start and `retain` keeps the order.
     pub rows: VecDeque<Exchange>,
     next_id: u64,
-    /// Grows whenever the stored history changes, so an idle interface can poll one number
-    /// instead of re-running its queries every second.
     pub revision: u64,
-    /// The last failure to write the history, cleared by the next successful flush, so the
-    /// interface can say that capture continues but nothing is being saved.
     pub storage_error: Option<String>,
-    /// Set once a store was opened. The store itself is absent while a flush writes it out.
+
     persistent: bool,
     pub store: Option<crate::storage::Store>,
-    /// Session starts and ends: a handful per socket, never dropped.
+
     ws_control: Vec<crate::websocket::Event>,
-    /// Frames, bounded by WS_PENDING_BYTES.
+
     ws_frames: VecDeque<crate::websocket::Event>,
     ws_frame_bytes: usize,
 }
 pub type Shared = Arc<Mutex<History>>;
 
-/// One flush in flight: what to write, taken out of the history so that the write itself
-/// happens without the lock and capture keeps recording meanwhile.
 pub struct Flush {
     store: crate::storage::Store,
     ids: Vec<u64>,
@@ -228,16 +210,12 @@ impl Flush {
         if !self.changed() {
             return Ok(());
         }
-        // Starts first, so every frame finds its session row; ends last, so a socket that
-        // opened and closed between two flushes is stored with all of its frames.
         let starts = self.control.iter().filter(|e| matches!(e, Event::Start(_)));
         let ends = self.control.iter().filter(|e| matches!(e, Event::End(..)));
         self.store
             .save(&self.rows, starts.chain(self.frames.iter()).chain(ends))
     }
 }
-/// Flushes with the lock held only while collecting and while recording the outcome: a slow
-/// disk or a database another process is holding never stalls the proxy.
 pub fn flush_shared(shared: &Shared) -> anyhow::Result<()> {
     let Some(flush) = shared.lock().unwrap().begin_flush() else {
         return Ok(());
@@ -245,9 +223,7 @@ pub fn flush_shared(shared: &Shared) -> anyhow::Result<()> {
     let result = flush.write();
     shared.lock().unwrap().end_flush(flush, result)
 }
-/// Removes every stored exchange the search matches. The rows still only in memory are written
-/// first; the deletion itself runs with the store taken out of the history, so a large purge
-/// does not hold up capture; then memory and the queued socket events forget the ids.
+
 pub fn delete_matching_shared(
     shared: &Shared,
     search: &crate::storage::Search,
@@ -266,7 +242,7 @@ pub fn delete_matching_shared(
     history.forget(&ids);
     Ok(ids.len())
 }
-/// Runs `task` with the store present, waiting out a flush that is in flight.
+
 pub fn with_writer<T>(
     shared: &Shared,
     task: impl FnOnce(&mut History) -> anyhow::Result<T>,
@@ -291,7 +267,7 @@ pub struct SavedExchange {
     pub request: PayloadView,
     pub response: PayloadView,
 }
-/// An exchange from outside, with the WebSocket frames that belong to it.
+
 #[derive(Deserialize)]
 pub struct ImportedExchange {
     pub summary: Summary,
@@ -339,9 +315,7 @@ impl History {
             self.ws_frame_bytes -= dropped.bytes();
         }
     }
-    /// Takes everything that has to be written, together with the store, out of the history.
-    /// The caller writes it with `Flush::write` without holding the lock and hands the result
-    /// back to `end_flush`. None when there is no store or another flush is in flight.
+
     pub fn begin_flush(&mut self) -> Option<Flush> {
         let store = self.store.take()?;
         let mut ids = Vec::new();
@@ -366,8 +340,6 @@ impl History {
         let changed = flush.changed();
         self.store = Some(flush.store);
         if let Err(error) = result {
-            // Nothing reached the disk: the rows are dirty again and the queued socket events
-            // go back in front of whatever arrived while the write was failing.
             for id in flush.ids {
                 if let Some(row) = self.row_mut(id) {
                     row.dirty = true;
@@ -391,8 +363,6 @@ impl History {
         self.evict();
         Ok(())
     }
-    /// Complete, saved exchanges leave memory beyond the last MEMORY_CACHE ids or 64 MiB of
-    /// bodies; anything still streaming or not yet written stays.
     fn evict(&mut self) {
         for row in &mut self.rows {
             if row.status.is_none() && !row.finished() && row.started.elapsed() > RESPONSE_TIMEOUT {
@@ -416,7 +386,7 @@ impl History {
         }
         self.rows.retain(|r| !remove.contains(&r.id));
     }
-    /// Writes under the lock; for tests and for the moments when the lock is held anyway.
+
     pub fn flush(&mut self) -> anyhow::Result<()> {
         match self.begin_flush() {
             Some(flush) => {
@@ -426,7 +396,7 @@ impl History {
             None => Ok(()),
         }
     }
-    /// The final flush before exit, followed by a WAL checkpoint so the file on disk is complete.
+
     pub fn close(&mut self) -> anyhow::Result<()> {
         self.flush()?;
         if let Some(store) = &self.store {
@@ -434,7 +404,7 @@ impl History {
         }
         Ok(())
     }
-    /// Forgets one exchange everywhere: memory, queued socket events and the store.
+
     pub fn delete(&mut self, id: u64) -> anyhow::Result<bool> {
         use crate::websocket::Event;
         let in_memory = self.row(id).is_some();
@@ -463,7 +433,7 @@ impl History {
         }
         Ok(in_memory || stored)
     }
-    /// Drops exchanges the store no longer has from memory and from the queued socket events.
+
     pub fn forget(&mut self, ids: &std::collections::HashSet<u64>) {
         use crate::websocket::Event;
         if ids.is_empty() {
@@ -505,13 +475,9 @@ impl History {
         self.rows.make_contiguous().sort_by_key(|r| r.id);
         Ok(())
     }
-    /// Exchanges from elsewhere (an imported HAR): they get fresh ids, are final as they are,
-    /// and their frames go through the queue like a captured socket's. Written out along the
-    /// way, so a large import neither holds everything in memory nor overflows the frame budget.
+
     pub fn import(&mut self, rows: Vec<ImportedExchange>) -> anyhow::Result<usize> {
         use crate::websocket::Event;
-        // Fresh ids start above everything ever handed out: in memory, in the store
-        // (which remembers the highest id even after deletes) and by the counter.
         let in_memory = self.rows.iter().map(|r| r.id).max().unwrap_or(0);
         let stored = match &self.store {
             Some(store) => store.max_id()?,
@@ -582,8 +548,6 @@ impl History {
     }
 }
 impl History {
-    /// Stars or annotates an exchange: in memory when it is cached (the next flush writes it),
-    /// and in the store right away. False when no such exchange exists anywhere.
     pub fn mark(
         &mut self,
         id: u64,
@@ -614,12 +578,10 @@ impl History {
 }
 impl Drop for History {
     fn drop(&mut self) {
-        // The last chance for the final half second of traffic; errors were already reported.
         let _ = self.flush();
     }
 }
 
-/// A response still streaming with `body` captured so far; for the API tests.
 #[cfg(test)]
 pub fn test_exchange(id: u64, body: &[u8]) -> Exchange {
     let mut row = Exchange {
@@ -652,7 +614,6 @@ pub fn test_exchange(id: u64, body: &[u8]) -> Exchange {
     row
 }
 impl Exchange {
-    /// Marks both directions as complete; for tests.
     #[cfg(test)]
     pub fn finish(&mut self) {
         for payload in [&mut self.request, &mut self.response] {
@@ -693,8 +654,6 @@ pub(crate) fn headers(h: &HeaderMap) -> Vec<(String, String)> {
         .collect()
 }
 
-// Observe frames as they pass through: uploads, downloads and SSE stay streaming.
-// map_frame preserves data and trailers and does not decompress or alter the wire body.
 fn observe(body: Body, history: Shared, id: u64, response: bool) -> Body {
     let complete = body.is_end_stream();
     if complete && let Some(row) = history.lock().unwrap().row_mut(id) {
@@ -722,7 +681,6 @@ fn observe(body: Body, history: Shared, id: u64, response: bool) -> Body {
         }
         frame
     });
-    // A wrapper tracks EOF/errors as well as frames, including chunked bodies.
     Body::from(http_body_util::combinators::BoxBody::new(Completion {
         inner: Box::pin(observer),
         history: completion_history,
@@ -731,7 +689,6 @@ fn observe(body: Body, history: Shared, id: u64, response: bool) -> Body {
     }))
 }
 
-// Completion is implemented separately so polling never buffers an entire body.
 struct Completion<B> {
     inner: std::pin::Pin<Box<B>>,
     history: Shared,
@@ -809,12 +766,10 @@ pub struct Capture {
     pub control_ports: [u16; 3],
     pub settings: Arc<std::sync::RwLock<crate::settings::Settings>>,
     pub intercept: crate::intercept::Shared,
-    /// Off: traffic still flows and the rules still apply, but nothing is held or recorded.
+
     pub recording: Arc<std::sync::atomic::AtomicBool>,
 }
 impl Capture {
-    /// A held response that was dropped or could not be held: the exchange ends as an error and
-    /// the client gets a 502 saying why.
     fn fail_held(&mut self, id: u64, reason: &'static str) -> Response<Body> {
         self.current = None;
         if let Some(row) = self.history.lock().unwrap().row_mut(id) {
@@ -847,7 +802,6 @@ impl HttpHandler for Capture {
                 aws_lc_rs::hmac::verify(&self.relay_key, ip.as_bytes(), &signature).ok()?;
                 ip.parse::<IpAddr>().ok().map(|ip| ip.to_canonical())
             });
-        // Hudsucker clones this handler into the tunnel created by CONNECT.
         let client_ip = self.tunnel_client_ip.or(relay_ip).or(Some(peer));
         if req
             .uri()
@@ -866,17 +820,12 @@ impl HttpHandler for Capture {
             self.tunnel_client_ip = client_ip;
             return req.into();
         }
-        // Ignored hosts are proxied as usual and simply not recorded: the rules below (mocks,
-        // rewrites, delays) still apply to them, the same as while recording is off.
         let ignored = req
             .uri()
             .host()
             .is_some_and(|host| self.settings.read().unwrap().ignores(host));
-        // A mock answers here, without the origin; the exchange is recorded like a real one so
-        // the history shows what the app got.
         let mock = match req.uri().host() {
             Some(host) if !hyper_tungstenite::is_upgrade_request(&req) => {
-                // The guard must not outlive this statement: reading the upload below awaits.
                 let settings = self.settings.read().unwrap();
                 settings
                     .mock_for(
@@ -899,7 +848,6 @@ impl HttpHandler for Capture {
         let recording = !ignored && self.recording.load(std::sync::atomic::Ordering::Relaxed);
         if let Some((mock, delay, rewrites)) = mock {
             self.current = None;
-            // The slow-network delay applies to mocks too, or a mocked app would feel instant.
             let started = Instant::now();
             if let Some(ms) = delay {
                 tokio::time::sleep(std::time::Duration::from_millis(ms)).await;
@@ -909,7 +857,6 @@ impl HttpHandler for Capture {
                 ("content-length".to_string(), mock.body.len().to_string()),
                 ("x-librium-mock".to_string(), "1".to_string()),
             ];
-            // Response rewrites apply to mocks as to real answers, so a CORS or CSP rule holds.
             for rule in rewrites {
                 response_headers.retain(|(name, _)| *name != rule.name);
                 if !rule.value.is_empty() {
@@ -923,8 +870,6 @@ impl HttpHandler for Capture {
                 ..Default::default()
             };
             response.append(mock.body.as_bytes());
-            // The upload is read so the history shows what the app sent; an oversized one is
-            // recorded as cut short rather than buffered whole.
             let (parts, body) = req.into_parts();
             let mut request = Payload {
                 headers: headers(&parts.headers),
@@ -989,8 +934,6 @@ impl HttpHandler for Capture {
                 })
                 .into();
         }
-        // Header rewrites for the host come before the request is recorded, so the history
-        // shows what actually left the proxy. Names and values were validated when saved.
         let mut req = req;
         if let Some(host) = req.uri().host().map(str::to_owned) {
             let settings = self.settings.read().unwrap();
@@ -1005,13 +948,10 @@ impl HttpHandler for Capture {
                 }
             }
         }
-        // Recording off, or an ignored host: the request leaves with its rewrites, unheld and unrecorded.
         if !recording {
             self.current = None;
             return req.into();
         }
-        // Intercept: held for the interface to edit, forward or drop. Upgrades are not held,
-        // the socket handshake needs them as they are.
         if let Some(host) = req.uri().host().map(str::to_owned)
             && self
                 .intercept
@@ -1028,7 +968,6 @@ impl HttpHandler for Capture {
                     url,
                     headers,
                 } => {
-                    // The drop is recorded as a failed exchange, so it is visible in the history.
                     self.current = None;
                     let mut history = self.history.lock().unwrap();
                     history.next_id += 1;
@@ -1072,7 +1011,6 @@ impl HttpHandler for Capture {
                 }
             }
         }
-        // An upgrade request carries no body: it is complete as soon as it is seen.
         let upgrade = hyper_tungstenite::is_upgrade_request(&req);
         let id = {
             let mut history = self.history.lock().unwrap();
@@ -1121,7 +1059,6 @@ impl HttpHandler for Capture {
             return res;
         };
         let mut res = res;
-        // Response intercept comes first, so the history records what the client got.
         let held_for = {
             let history = self.history.lock().unwrap();
             history.row(id).and_then(|row| {
@@ -1153,8 +1090,6 @@ impl HttpHandler for Capture {
                 ResponseOutcome::Failed(reason) => return self.fail_held(id, reason),
             }
         }
-        // Response rewrites, so the history records the headers the client actually got; then
-        // the artificial delay, which the recorded duration includes on purpose.
         if let Some((host, path)) = response_target
             && res.status() != 101
         {
@@ -1240,8 +1175,6 @@ impl HttpHandler for Capture {
     }
 }
 
-// Finish the upstream handshake first. A refused upgrade must be returned as
-// its real HTTP status, rather than a false 101 followed by a dropped socket.
 async fn websocket_handshake(mut req: Request<Body>, history: Shared, id: u64) -> Response<Body> {
     use hudsucker::{
         futures::StreamExt,
@@ -1260,7 +1193,6 @@ async fn websocket_handshake(mut req: Request<Body>, history: Shared, id: u64) -
     let mut upstream = Request::new(());
     *upstream.uri_mut() = hudsucker::hyper::Uri::from_parts(uri).unwrap();
     *upstream.headers_mut() = req.headers().clone();
-    // tungstenite forwards decoded messages and does not implement permessage-deflate.
     upstream.headers_mut().remove("sec-websocket-extensions");
     let connected =
         tokio::time::timeout(std::time::Duration::from_secs(15), connect_async(upstream)).await;
@@ -1406,7 +1338,6 @@ mod tests {
     async fn a_dropped_upload_does_not_end_the_exchange_while_the_response_streams() {
         let history = Shared::default();
         history.lock().unwrap().rows.push_back(exchange(1));
-        // The server answers early and stops reading the upload: the request body is dropped unread.
         let upload = observe(Body::from(vec![1; 10]), history.clone(), 1, false);
         drop(upload);
         {
@@ -1435,7 +1366,6 @@ mod tests {
         crate::websocket::start_in(&mut history, 1);
         let frame =
             || hudsucker::tokio_tungstenite::tungstenite::Message::Binary(vec![9; 60_000].into());
-        // Roughly 80 KiB queued per frame once base64-encoded: well past the 64 MiB budget.
         for _ in 0..1200 {
             crate::websocket::record_in(&mut history, 1, "sent", &frame());
         }

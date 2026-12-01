@@ -1,4 +1,3 @@
-# Rust
 /target/
 /node_modules/
 /dist/
@@ -7,14 +6,12 @@
 **/*.rs.bk
 /.local/
 
-# Секреты: ключ CA никогда не должен попасть в репозиторий
 *.pem
 *.key
 *.p12
 *.pfx
 ca.crt
 
-# Локальные данные
 *.db
 *.sqlite
 *.sqlite3
@@ -39,6 +36,8 @@ ca.crt
 !.env.example
 filter-sessions.json
 filter-sessions.json.*
+renderer.json
+app.lock
 verification-cache.json
 history*.json
 *smoke-result*
@@ -50,7 +49,6 @@ history*.json
 /screenshots/
 /logs/
 
-# IDE и ОС
 .vscode/
 .idea/
 Thumbs.db

@@ -1,5 +1,3 @@
-// Query parameters, form bodies and cookies as name/value pairs. Shared by the inspector's Params
-// and Cookies tabs and by the HAR export in the desktop process.
 (function(root){
   function queryParams(url){try{return [...new URL(url).searchParams].map(([name,value])=>({name,value}));}catch{return [];}}
   function formParams(text,contentType){
@@ -10,7 +8,6 @@
     return String(raw).split(';').map(part=>part.trim()).filter(Boolean).map(part=>{const at=part.indexOf('=');return at<0?{name:part,value:''}:{name:part.slice(0,at).trim(),value:part.slice(at+1).trim()};});
   }
   function requestCookies(headers){return headers.filter(([key])=>key.toLowerCase()==='cookie').flatMap(([,value])=>cookiePairs(value));}
-  // Set-Cookie: the pair plus its attributes, as HAR names them.
   function responseCookies(headers){
     return headers.filter(([key])=>key.toLowerCase()==='set-cookie').map(([,value])=>{
       const [pair,...attributes]=String(value).split(';');

@@ -142,7 +142,6 @@ async fn proxy_streams_uploads_pairs_concurrent_requests_and_reports_failure() {
             "a refused upgrade must not stay in memory as streaming forever"
         );
     }
-    // An ignored host is proxied but leaves no trace in the history.
     ignore.write().unwrap().ignore_hosts = vec!["127.0.0.1".into()];
     let recorded = history.lock().unwrap().rows.len();
     let quiet = client
@@ -154,7 +153,6 @@ async fn proxy_streams_uploads_pairs_concurrent_requests_and_reports_failure() {
     assert_eq!(quiet.text().await.unwrap(), "hidden");
     assert_eq!(history.lock().unwrap().rows.len(), recorded);
     ignore.write().unwrap().ignore_hosts.clear();
-    // Header rewrites change a request before it leaves the proxy; the history shows the result.
     ignore.write().unwrap().rewrites = vec![
         settings::Rewrite {
             host: "127.0.0.1".into(),
@@ -188,7 +186,6 @@ async fn proxy_streams_uploads_pairs_concurrent_requests_and_reports_failure() {
         );
         assert!(!row.request.headers.iter().any(|(name, _)| name == "x-gone"));
     }
-    // A path pattern narrows a rewrite: one for another path leaves the request alone.
     ignore.write().unwrap().rewrites = vec![settings::Rewrite {
         host: "*".into(),
         name: "x-added".into(),
@@ -202,7 +199,6 @@ async fn proxy_streams_uploads_pairs_concurrent_requests_and_reports_failure() {
         .unwrap();
     assert_eq!(untouched.text().await.unwrap(), "none|absent");
     ignore.write().unwrap().rewrites.clear();
-    // Response rewrites change what the client receives; the history shows those headers too.
     ignore.write().unwrap().response_rewrites = vec![
         settings::Rewrite {
             host: "*".into(),
@@ -248,7 +244,6 @@ async fn proxy_streams_uploads_pairs_concurrent_requests_and_reports_failure() {
         );
     }
     ignore.write().unwrap().response_rewrites.clear();
-    // A delay holds the response back; the recorded duration includes it.
     ignore.write().unwrap().delays = vec![settings::Delay {
         host: "127.0.0.1".into(),
         ms: 300,
@@ -275,7 +270,6 @@ async fn proxy_streams_uploads_pairs_concurrent_requests_and_reports_failure() {
             .is_some_and(|ms| ms >= 300)
     );
     ignore.write().unwrap().delays.clear();
-    // Recording off: the request reaches the origin (with its rewrites) and leaves no row.
     recording.store(false, std::sync::atomic::Ordering::Relaxed);
     ignore.write().unwrap().rewrites = vec![settings::Rewrite {
         host: "*".into(),
@@ -297,7 +291,6 @@ async fn proxy_streams_uploads_pairs_concurrent_requests_and_reports_failure() {
     );
     ignore.write().unwrap().rewrites.clear();
     recording.store(true, std::sync::atomic::Ordering::Relaxed);
-    // A mock answers without the origin and is recorded like a real exchange.
     ignore.write().unwrap().mocks = vec![settings::Mock {
         host: "127.0.0.1".into(),
         path: "/mocked/*".into(),
@@ -332,7 +325,6 @@ async fn proxy_streams_uploads_pairs_concurrent_requests_and_reports_failure() {
         assert_eq!(view.text, r#"{"mock":true}"#);
         assert!(view.complete);
     }
-    // An ignored host is still mocked; the mock just leaves no row.
     ignore.write().unwrap().ignore_hosts = vec!["127.0.0.1".into()];
     let rows_before = history.lock().unwrap().rows.len();
     let ignored_mock = client
@@ -351,7 +343,6 @@ async fn proxy_streams_uploads_pairs_concurrent_requests_and_reports_failure() {
         "but nothing is recorded for it"
     );
     ignore.write().unwrap().ignore_hosts.clear();
-    // Response rewrites shape mocked answers too.
     ignore.write().unwrap().response_rewrites = vec![settings::Rewrite {
         host: "*".into(),
         name: "x-mocked-too".into(),
@@ -371,7 +362,6 @@ async fn proxy_streams_uploads_pairs_concurrent_requests_and_reports_failure() {
         Some("yes")
     );
     ignore.write().unwrap().response_rewrites.clear();
-    // A mock for uploads records what the app sent.
     ignore.write().unwrap().mocks.push(settings::Mock {
         host: "*".into(),
         path: "/mocked/upload".into(),
@@ -395,7 +385,6 @@ async fn proxy_streams_uploads_pairs_concurrent_requests_and_reports_failure() {
         assert_eq!(view.text, "payload=1", "the upload is recorded");
         assert!(view.complete);
     }
-    // A slow-network delay holds a mock back as well.
     ignore.write().unwrap().delays = vec![settings::Delay {
         host: "127.0.0.1".into(),
         ms: 200,
@@ -434,7 +423,6 @@ async fn proxy_streams_uploads_pairs_concurrent_requests_and_reports_failure() {
         not_mocked.status()
     );
     ignore.write().unwrap().mocks.clear();
-    // LAN attribution must survive CONNECT and never enter the captured or forwarded headers.
     let lan_ip = "192.168.1.20";
     let key = aws_lc_rs::hmac::Key::new(aws_lc_rs::hmac::HMAC_SHA256, b"test relay key");
     let signature = aws_lc_rs::hmac::sign(&key, lan_ip.as_bytes());
@@ -504,7 +492,6 @@ async fn proxy_streams_uploads_pairs_concurrent_requests_and_reports_failure() {
         );
     }
     ignore.write().unwrap().mocks.clear();
-    // Intercept: a held request is edited and forwarded, the next one dropped; off, all passes.
     intercept
         .lock()
         .unwrap()
@@ -614,7 +601,6 @@ async fn proxy_streams_uploads_pairs_concurrent_requests_and_reports_failure() {
             .as_deref(),
         Some(intercept::DROPPED)
     );
-    // Responses are held too when asked: status and body edited, the next one dropped.
     intercept
         .lock()
         .unwrap()
@@ -852,7 +838,6 @@ async fn api_guards_requests_and_serves_state_pages_details_and_shutdown() {
         dir.join("settings.json").exists(),
         "settings persist next to the history"
     );
-    // Rewrites are normalized too, and a partial update leaves the other setting alone.
     assert_eq!(
         client
             .put(format!("{base}/api/settings"))
@@ -1003,7 +988,6 @@ async fn api_guards_requests_and_serves_state_pages_details_and_shutdown() {
             .status(),
         400
     );
-    // Intercept rules are validated, a decision for nothing held is 404, the state counts held ones.
     let put_intercept = |body: &'static str| {
         client
             .put(format!("{base}/api/intercept"))
@@ -1107,7 +1091,6 @@ async fn api_guards_requests_and_serves_state_pages_details_and_shutdown() {
         "an unknown sort field is rejected, not interpolated"
     );
     {
-        // A row still streaming in memory is served as its preview only; once it ends, in full.
         let mut h = history.lock().unwrap();
         let big = vec![b'x'; 3 * capture::PREVIEW_LIMIT];
         let streaming = capture::test_exchange(9, &big);
@@ -1171,7 +1154,6 @@ async fn api_guards_requests_and_serves_state_pages_details_and_shutdown() {
         400
     );
     assert_eq!(page["total"], 1, "the other exchange stays");
-    // Imported exchanges get fresh ids after the newest one and are final.
     let imported: serde_json::Value = serde_json::from_str(
         &client
             .post(format!("{base}/api/import"))
@@ -1218,7 +1200,6 @@ async fn api_guards_requests_and_serves_state_pages_details_and_shutdown() {
     assert_eq!(http["finished"], true);
     let detail: serde_json::Value = json(api(&format!("/api/traffic/{fresh}"))).await;
     assert_eq!(detail["request"]["text"], "hi");
-    // A star and a note stick to the exchange and can be searched for.
     let patch = |id: u64, body: &'static str| {
         client
             .patch(format!("{base}/api/traffic/{id}"))
@@ -1247,7 +1228,6 @@ async fn api_guards_requests_and_serves_state_pages_details_and_shutdown() {
     assert_eq!(marked["rows"][0]["note"], "todo: check");
     let detail: serde_json::Value = json(api(&format!("/api/traffic/{fresh}"))).await;
     assert_eq!(detail["summary"]["starred"], true);
-    // The socket's frames were queued and written like a captured session's.
     let ws: serde_json::Value = json(api(&format!("/api/traffic/{}/ws", socket["id"]))).await;
     assert_eq!(ws["state"], "closed");
     assert_eq!(ws["total"], 2);

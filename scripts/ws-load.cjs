@@ -1,5 +1,3 @@
-// Pushes many small WebSocket frames through the running proxy (LIBRIUM_UI_PORT / LIBRIUM_PROXY_PORT, N frames)
-// and checks that every one of them reaches the history: the queued write path must not drop frames under load.
 const {WebSocket,WebSocketServer}=require('ws');const {HttpProxyAgent}=require('http-proxy-agent');const http=require('node:http'),assert=require('node:assert/strict');
 const UI_PORT=process.env.LIBRIUM_UI_PORT||3000,PROXY_PORT=process.env.LIBRIUM_PROXY_PORT||8080,N=Number(process.env.N||5000);
 const get=(path,token)=>new Promise((resolve,reject)=>http.get(`http://127.0.0.1:${UI_PORT}`+path,{headers:token?{'x-librium-token':token}:{}},r=>{let s='';r.on('data',c=>s+=c);r.on('end',()=>r.statusCode===200?resolve(s):reject(Error('HTTP '+r.statusCode)));}).on('error',reject));

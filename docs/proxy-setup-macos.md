@@ -178,7 +178,7 @@ Chrome можно запустить с отдельным профилем, н�
   не зависит от системных настроек. Вручную:
 
       open -na "Google Chrome" --args --proxy-server=127.0.0.1:8080 \
-        --user-data-dir="$HOME/Library/Application Support/librium-desktop/chrome-profile"
+        --user-data-dir="$HOME/Library/Application Support/Librium/chrome-profile"
 
 - Firefox: «Ручная настройка прокси» в параметрах сети браузера.
 - Командная строка: `curl --proxy` или переменные `HTTPS_PROXY`/`HTTP_PROXY`

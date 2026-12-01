@@ -1,5 +1,3 @@
-// The interface as served by the core itself, without Electron: fetch with the token, no native
-// bridge, Electron-only controls hidden, platform detected from the browser.
 const {JSDOM}=require('jsdom');
 const {readFileSync}=require('node:fs');
 const assert=require('node:assert/strict');
@@ -28,7 +26,6 @@ window.HTMLDialogElement.prototype.showModal=function(){this.open=true;};
 window.HTMLDialogElement.prototype.close=function(){this.open=false;};
 let copied='';
 Object.defineProperty(window.navigator,'clipboard',{value:{writeText:async text=>{copied=text;}}});
-// The core inlines `const token='…'` into the page; jsdom does not run inline scripts, so declare it here.
 window.eval("var token='__TOKEN__';");
 window.eval(readFileSync('ui/i18n.js','utf8'));
 window.eval(readFileSync('ui/filters.js','utf8'));
@@ -56,7 +53,6 @@ const flush=()=>new Promise(resolve=>setImmediate(resolve));
   window.document.querySelector('.copy-curl').click();await flush();
   assert.match(copied,/^curl 'https:\/\/example\.test\/data\.json' \\\n  -H 'accept: application\/json'$/);
   assert.equal(window.document.querySelectorAll('.json-key').length,1,'the JSON body is pretty-printed from the fetch path');
-  // Without the desktop bridge a brotli body cannot be inflated in the page; the core's decoded preview is shown instead.
   rows.unshift({id:6,method:'GET',url:'https://example.test/brotli.json',status:200,size:40,elapsed_ms:3,time:0,version:'HTTP/2',content_type:'application/json',finished:true});
   const originalFetch=window.fetch;
   window.fetch=async(url,options)=>{const path=new URL(String(url),'http://127.0.0.1:3000/').pathname;if(path==='/api/traffic/6')return {ok:true,status:200,json:async()=>({summary:rows[0],request:{headers:[],text:'',base64:'',size:0,complete:true,truncated:false},response:{headers:[['content-type','application/json'],['content-encoding','br']],text:'{"decoded":"by the core"}',base64:Buffer.from('not brotli').toString('base64'),size:10,complete:true,truncated:false}})};return originalFetch(url,options);};
@@ -69,7 +65,6 @@ const flush=()=>new Promise(resolve=>setImmediate(resolve));
   const put=requests.find(r=>r.method==='PUT');assert.ok(put&&put.url.endsWith('/api/settings')&&put.token==='__TOKEN__','settings are saved with a PUT carrying the token');
   console.log('Browser smoke OK: token on every call, rows, info, hidden desktop-only controls, curl copy via the clipboard API');
   dom.window.close();
-  // A core that cannot write its history must not look healthy: the status and the banner say so.
   const broken=new JSDOM(html,{runScripts:'outside-only',url:'http://127.0.0.1:3000/'});
   broken.window.fetch=async(url,options={})=>{
     const path=new URL(String(url),'http://127.0.0.1:3000/').pathname;
@@ -87,7 +82,6 @@ const flush=()=>new Promise(resolve=>setImmediate(resolve));
   assert.equal(broken.window.document.getElementById('dot').classList.contains('live'),false);
   assert.match(broken.window.document.getElementById('error').textContent,/disk I\/O error/);
   assert.equal(broken.window.document.querySelectorAll('#rows tr[data-id]').length,rows.length,'the list still shows what the core has');
-  // An empty history offers the setup steps directly (the browser launcher only with the desktop app).
   const empty=new JSDOM(html,{runScripts:'outside-only',url:'http://127.0.0.1:3000/'});
   empty.window.fetch=async(url)=>{const path=new URL(String(url),'http://127.0.0.1:3000/').pathname;const reply=(status,body)=>({ok:status<300,status,json:async()=>body});if(path==='/api/state')return reply(200,{revision:1,disk:0,error:null});if(path==='/api/traffic-page')return reply(200,{rows:[],total:0,matched:0,newest:0});return reply(200,{});};
   empty.window.setTimeout=()=>0;empty.window.HTMLDialogElement.prototype.showModal=function(){this.open=true;};
@@ -97,7 +91,6 @@ const flush=()=>new Promise(resolve=>setImmediate(resolve));
   empty.window.document.querySelector('.empty-actions button').click();assert.equal(empty.window.document.getElementById('dialog').open,true,'the setup button opens the HTTPS dialog');
   empty.window.close();
   console.log('Browser smoke OK: a failing history store is reported instead of a green indicator');
-  // A 401 means the core was restarted with a new token: the page schedules its own reload.
   const stale=new JSDOM(html,{runScripts:'outside-only',url:'http://127.0.0.1:3000/'});
   let reloadScheduled=false;stale.window.setTimeout=(fn,ms)=>{if(ms===500)reloadScheduled=true;return 0;};
   stale.window.fetch=async()=>({ok:false,status:401,json:async()=>({})});

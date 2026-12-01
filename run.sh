@@ -7,4 +7,4 @@ if [ ! -x "$CARGO" ]; then
     echo 'Rust is required: install it from https://rustup.rs, then run this script again.' >&2
     exit 1
 fi
-exec "$CARGO" run --locked
+exec "$CARGO" run --locked -- "$@"

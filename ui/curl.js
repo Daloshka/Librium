@@ -1,7 +1,4 @@
 (function(root){
-  // A cURL command pasted into the request editor: shell quoting undone, the options that shape a
-  // request picked out (method, URL, headers, body, basic auth, cookie, user agent, referer); the
-  // rest (-s, -k, -L, --compressed, -o …) is ignored. Returns null when the text is not a curl call.
   function tokens(text){
     const out=[];let current='',quote=null,has=false;
     const src=String(text||'').replace(/\\\r?\n/g,' ');
@@ -29,7 +26,6 @@
       if(eq>0){value=token.slice(eq+1);token=token.slice(0,eq);}
       else if(WITH_VALUE.has(token)){value=list[++i]??'';}
       else if(/^-[A-Za-z]{2,}$/.test(token)){
-        // Bundled short flags such as -sS or -kL; a trailing value-taking one (-sX POST) takes the next token.
         const flags=token.slice(1).split('');const last='-'+flags.at(-1);
         for(const flag of flags.slice(0,-1))if(flag==='G')get=true;
         if(WITH_VALUE.has(last)){token=last;value=list[++i]??'';}else{if(flags.at(-1)==='G')get=true;continue;}
@@ -47,8 +43,8 @@
         case '-G':case '--get':get=true;break;
         case '-I':case '--head':method=method||'HEAD';break;
         default:
-          if(value!==null)break; // a value-taking option we do not use
-          if(token.startsWith('-'))break; // a plain flag
+          if(value!==null)break;
+          if(token.startsWith('-'))break;
           if(url===null)url=token;
       }
     }

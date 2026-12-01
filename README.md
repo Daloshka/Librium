@@ -4,7 +4,7 @@
 
 **See what happens between an app and the network.**
 
-Librium is a free, open-source HTTP, HTTPS and WebSocket inspector for Windows and macOS. A Rust proxy core, a real Electron desktop app and SQLite history: requests, responses, images, audio and WebSocket messages in one workspace.
+Librium is a free, open-source HTTP, HTTPS and WebSocket inspector for Windows and macOS. A Rust proxy core, a native desktop app built with Wry and SQLite history: requests, responses, images, audio and WebSocket messages in one workspace.
 
 Explore APIs, debug client apps, check headers and study network behavior. The color-coded interface keeps traffic readable, and saved filter sessions bring you straight back to the task you were working on.
 
@@ -13,7 +13,7 @@ Explore APIs, debug client apps, check headers and study network behavior. The c
 [![Downloads](https://img.shields.io/github/downloads/Daloshka/Librium/total)](https://github.com/Daloshka/Librium/releases)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
-**Rust + Electron · HTTP / HTTPS / WebSocket · SQLite · MIT**
+**Rust + Wry · HTTP / HTTPS / WebSocket · SQLite · MIT**
 
 [Why Librium](#why-librium) · [Screenshots](#screenshots) · [Install](#install) · [HTTPS setup](#https-setup) · [Documentation](#documentation)
 
@@ -89,7 +89,7 @@ Features change. If a cell is out of date, [open an issue](https://github.com/Da
 
 Open the [Releases](https://github.com/Daloshka/Librium/releases) page of this repository.
 
-**Windows.** Download `Librium.<version>.exe` and run it. The portable build needs neither Node.js nor Rust. If you use an unpacked build instead, keep the whole `win-unpacked` folder together.
+**Windows.** Download `Librium.<version>.exe` and run it. The portable build uses the Microsoft Edge WebView2 Runtime that ships with Windows 11 and most Windows 10 systems.
 
 **macOS.** Download `Librium-<version>-arm64.dmg` (Apple Silicon; on Intel build from source, which produces `Librium-<version>-x64.dmg`), open the image and drag Librium into Applications. The same app is also published as a `.zip`. The build is ad-hoc signed, without an Apple Developer ID, so the first launch is refused. Remove the quarantine attribute:
 
@@ -119,37 +119,17 @@ scoop install librium
 
 ### From source
 
-Download the sources with **Code → Download ZIP** and unpack them, or clone the repository. Open PowerShell or a terminal in the folder that contains `package.json` and `Cargo.toml`.
+Clone the repository or unpack **Code → Download ZIP**. Open a terminal in the folder containing `Cargo.toml`.
 
-**Windows.** You need current stable Rust, Node.js 24 or newer, and Visual Studio Build Tools with the C++ tools and the Windows SDK. Some native dependencies may also need CMake.
-
-```powershell
-npm ci
-npm run build:core
-npm start
-```
-
-**macOS.** You need the Xcode Command Line Tools, Rust via [rustup](https://rustup.rs) and Node.js 24 or newer (`brew install node` or nvm).
+Use current stable Rust. On Windows, install Visual Studio Build Tools with C++ and the Windows SDK, and use the MSVC Rust toolchain. On macOS, install the Xcode Command Line Tools.
 
 ```sh
-xcode-select --install
-curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
-npm ci
-npm run build:core
-npm start
+cargo run --locked
 ```
 
-`npm run build:core` is a plain Node script and behaves the same in PowerShell and in a terminal.
+This opens the desktop app on Windows and macOS. To serve the browser interface and proxy in headless mode, run `cargo run --locked -- --headless`. The browser interface listens at `127.0.0.1:3000` and the proxy at `127.0.0.1:8080`.
 
-To package the app for the current system:
-
-```sh
-npm run dist
-```
-
-The result lands in `dist/v<version>`: `Librium <version>.exe` on Windows, `Librium-<version>-arm64.dmg` (`-x64.dmg` on Intel) and `.zip` on macOS.
-
-Rust core only: `./run.sh` (macOS and Linux), `./run.ps1` (Windows) or `cargo run --locked`. The core serves its UI and API on `127.0.0.1:3000` and the proxy on `127.0.0.1:8080`; both ports are configurable.
+To package a release, build with `cargo build --release --locked` and run `python3 scripts/package-native.py` (use `python` on Windows). The script requires Python 3.11 or newer. On Intel macOS, pass `--arch x64`. It writes the artifacts to `dist/v<version>` and checks that each file is smaller than 40 MB.
 
 ## Quick start
 
@@ -255,10 +235,10 @@ When you configure a proxy manually, turn it off in the client or in System Sett
 
 On macOS, open **Connect → This computer**, trust the CA, and check **Capture HTTP and HTTPS**. Keep **Intercept** off for this mode. Use **Routes** to choose which sites go through Librium. Outgoing connections follow the current macOS route. Turning off capture or quitting Librium removes the temporary proxy setting. The same dialog offers other ways to connect.
 
-In **Connect → This computer**, choose **Open Chrome through the proxy** to launch a separate Chrome, Chromium, Edge or Brave profile with the `--proxy-server` flag. The profile lives in Electron's data directory. You can also launch it from your terminal.
+In **Connect → This computer**, choose **Open Chrome through the proxy** to launch a separate Chrome, Chromium, Edge or Brave profile with the `--proxy-server` flag. The profile lives in the Librium data directory. You can also launch it from your terminal.
 
 ```sh
-open -na "Google Chrome" --args --proxy-server=127.0.0.1:8080 --user-data-dir="$HOME/Library/Application Support/librium-desktop/chrome-profile"
+open -na "Google Chrome" --args --proxy-server=127.0.0.1:8080 --user-data-dir="$HOME/Library/Application Support/Librium/chrome-profile"
 ```
 
 ```powershell
@@ -292,16 +272,16 @@ The certificate page for the phone runs one port above the proxy (`8081` by defa
 macOS and Linux:
 
 ```sh
-LIBRIUM_PROXY_PORT=8088 npm start
+LIBRIUM_PROXY_PORT=8088 cargo run --locked
 ```
 
 Windows, PowerShell:
 
 ```powershell
-$env:LIBRIUM_PROXY_PORT=8088; npm start
+$env:LIBRIUM_PROXY_PORT=8088; cargo run --locked
 ```
 
-The app passes these values to the core, so setting them once at startup is enough. The current proxy address is shown in the status line at the bottom of the window.
+Librium reads these variables at startup. The current proxy address is shown in the status line at the bottom of the window.
 
 ## Troubleshooting
 
@@ -309,7 +289,7 @@ The app passes these values to the core, so setting them once at startup is enou
 | --- | --- |
 | The history is empty | That the client really uses the proxy `127.0.0.1:8080`, and that active filters are not hiding requests. Starting Librium does not redirect the system's traffic on its own. |
 | HTTPS certificate error | That the client trusts the CA created by this copy of Librium. Some clients need the certificate file to be passed explicitly. |
-| `ECONNREFUSED 127.0.0.1:3000` | The Rust core is not running or has exited. When running from source, run `npm run build:core` and restart the app; check that port `3000` is free or set another one with `LIBRIUM_UI_PORT`. |
+| `ECONNREFUSED 127.0.0.1:3000` | Start Librium and check that port `3000` is available. You can set a different port with `LIBRIUM_UI_PORT`. |
 | Port `8080` is taken by another app | Start with `LIBRIUM_PROXY_PORT=<port>` and use the same port in the client. The proxy address is shown in the status line at the bottom of the window. |
 | macOS: “Librium is damaged” or “cannot be opened” | The build is not signed with an Apple Developer ID. Remove the quarantine: `xattr -dr com.apple.quarantine /Applications/Librium.app`, or press “Open Anyway” in System Settings → Privacy & Security after the refusal. |
 | The phone does not connect | Both devices on the same network, LAN access enabled, the computer address entered correctly, and the firewall allowing the connection. |
@@ -327,7 +307,7 @@ The history lives in the data directory next to the CA and the SQLite WAL/SHM fi
 | Linux | `~/.local/share/librium/history.sqlite3` |
 
 - The directory can be changed with `LIBRIUM_DATA_DIR`.
-- Filter sessions and logs live in Electron's data directory (`%APPDATA%\librium-desktop` on Windows, `~/Library/Application Support/librium-desktop` on macOS).
+- Filter sessions, saved requests and UI preferences use the Librium data directory.
 - For ordinary HTTP bodies and for each WebSocket message the first 64 KiB are stored. For images and audio, up to 32 MiB. The client always receives the full data. Bodies compressed with gzip, deflate, brotli or zstd are shown, saved and exported decoded; the Hex tab keeps the bytes as transmitted. The decoded text of the first 16 KiB of each body is also kept next to each exchange for `body:` searches.
 - The history is written every half second and on shutdown; the footer shows how much it takes on disk. Closing the app asks the core to finish writing before it exits; after a crash or a power loss the last moments may be missing.
 - HTTP/3 and QUIC, transparent interception of all system traffic and bypassing certificate pinning are not implemented. The client has to use the proxy and to trust the CA.
@@ -341,11 +321,12 @@ The commands are the same in PowerShell and in a macOS terminal; on Windows use 
 ```sh
 cargo test --locked
 cargo clippy --locked --all-targets -- -D warnings
+npm ci
 npm run test:ui
 python3 scripts/export-source.py --check
 ```
 
-Additional Electron and synthetic-media checks are described in [CONTRIBUTING.md](CONTRIBUTING.md).
+See [CONTRIBUTING.md](CONTRIBUTING.md) for native desktop and synthetic-media checks.
 
 ### Preparing sources for publication
 
@@ -377,6 +358,3 @@ Third-party dependencies and the third-party images shown in demonstration mater
 Found a bug or have an idea — open an issue or send a pull request. For bugs, include the Librium version, the steps to reproduce and the expected result. Attach only anonymized examples, without cookies, tokens or personal traffic.
 
 Development and check instructions are in [CONTRIBUTING.md](CONTRIBUTING.md); guidance on handling sensitive data is in [SECURITY.md](SECURITY.md).
-
-
-<!-- small doc tweak -->

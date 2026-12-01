@@ -20,7 +20,7 @@ jobs:
           python-version: '3.12'
       - name: Source publication scan
         run: python scripts/export-source.py --check
-      - name: JavaScript checks
+      - name: JavaScript UI checks
         run: |
           npm ci
           npm run test:ui
@@ -31,5 +31,17 @@ jobs:
           cargo fmt --check
           cargo test --locked
           cargo clippy --locked --all-targets -- -D warnings
-      - name: Core release build
-        run: npm run build:core
+      - name: Build native desktop
+        env:
+          RUSTFLAGS: ${{ runner.os == 'Windows' && '-C target-feature=+crt-static' || '' }}
+        run: cargo build --release --locked
+      - name: Start desktop and exercise the bridge
+        run: python scripts/desktop-smoke.py
+      - name: Package native desktop
+        run: python scripts/package-native.py --output dist/checks
+      - uses: actions/upload-artifact@v4
+        with:
+          name: librium-${{ runner.os }}-checks
+          path: dist/checks/*
+          if-no-files-found: error
+          retention-days: 7

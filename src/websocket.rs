@@ -14,7 +14,6 @@ pub struct Message {
     truncated: bool,
 }
 impl Message {
-    /// A frame as the history keeps it: the first 64 KiB of the data, as text unless binary.
     pub fn new(time: u128, direction: &str, kind: &str, data: &[u8]) -> Self {
         let bytes = &data[..data.len().min(65536)];
         Message {
@@ -31,13 +30,11 @@ impl Message {
             truncated: bytes.len() < data.len(),
         }
     }
-    /// Approximate memory held by a queued frame, for the queue's byte budget.
+
     pub fn bytes(&self) -> usize {
         self.text.len() + self.base64.len() + self.direction.len() + self.kind.len() + 64
     }
 }
-/// Socket events are queued and written with the next history flush, so a chatty socket
-/// costs one transaction per half second rather than a synchronous write per frame.
 pub enum Event {
     Start(u64),
     Message(u64, Message),
@@ -82,7 +79,7 @@ pub fn record_in(history: &mut History, id: u64, direction: &str, message: &tung
         Message::new(time, direction, kind, &data),
     ));
 }
-/// A frame from outside (an imported HAR), as the desktop converter hands it over.
+
 #[derive(Deserialize)]
 pub struct ImportedFrame {
     pub time: u128,
@@ -133,7 +130,6 @@ mod tests {
                 "received",
                 &tungstenite::Message::Binary(vec![255; 70000].into()),
             );
-            // Frames are queued; a reader sees them only after a flush.
             let reader = crate::storage::Store::open_reader(&path).unwrap();
             assert_eq!(reader.ws_page(1, None, None).unwrap()["total"], 0);
             h.lock().unwrap().flush().unwrap();
@@ -141,7 +137,6 @@ mod tests {
             assert_eq!(page["total"], 601);
             assert_eq!(page["state"], "open");
             end(&h, 1, None);
-            // Dropping the history flushes whatever is still queued.
         }
         {
             let store = crate::storage::Store::open(&path).unwrap();
@@ -160,7 +155,6 @@ mod tests {
             let older = store.ws_page(1, Some(first), None).unwrap();
             assert_eq!(older["messages"].as_array().unwrap().len(), 100);
             assert_eq!(older["messages"][0]["text"], "message 401");
-            // Forward paging from the beginning, for exports.
             let forward = store.ws_page(1, None, Some(0)).unwrap();
             assert_eq!(forward["messages"][0]["text"], "message 0");
             assert_eq!(forward["messages"].as_array().unwrap().len(), 100);

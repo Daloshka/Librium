@@ -1,15 +1,11 @@
 'use strict';
-// Requests: a workspace for composing and sending requests, the way an API client does it. Each request
-// has a name, a method, an address, parameters, headers and a body; all of them are kept between starts.
-// A request is sent through the proxy (the desktop shell's replay with id 0), so it lands in the history,
-// and the answer shown here is read back from the recorded exchange.
 const CLIENT_KEY = 'librium-client-v1', CLIENT_LIMIT = 200;
 const CLIENT_BODY_TYPES = {none: '', json: 'application/json', text: 'text/plain', form: 'application/x-www-form-urlencoded'};
 const blankRequest = () => ({id: crypto.randomUUID(), name: '', method: 'GET', url: 'https://', params: [], headers: [{on: true, name: 'accept', value: '*/*'}], bodyType: 'none', body: ''});
 const cleanPairs = list => (Array.isArray(list) ? list : []).filter(item => item && typeof item.name === 'string' && typeof item.value === 'string').map(item => ({on: item.on !== false, name: item.name, value: item.value}));
 function loadClient() {
   try {
-    const saved = JSON.parse(localStorage.getItem(CLIENT_KEY) || 'null');
+    const saved = JSON.parse(appStorage().getItem(CLIENT_KEY) || 'null');
     const requests = (saved?.requests || []).filter(r => r && typeof r.id === 'string' && typeof r.url === 'string').slice(0, CLIENT_LIMIT).map(r => ({id: r.id, name: String(r.name || ''), method: String(r.method || 'GET'), url: r.url, params: cleanPairs(r.params), headers: cleanPairs(r.headers), bodyType: Object.hasOwn(CLIENT_BODY_TYPES, r.bodyType) ? r.bodyType : 'none', body: String(r.body || '')}));
     if (requests.length) return {activeId: requests.some(r => r.id === saved.activeId) ? saved.activeId : requests[0].id, requests};
   } catch {}
@@ -21,10 +17,9 @@ const clientCurrent = () => client.requests.find(r => r.id === client.activeId);
 const filled = list => list.filter(item => item.name.trim());
 function saveClient() {
   clearTimeout(clientSaveTimer);
-  const write = () => { try { localStorage.setItem(CLIENT_KEY, JSON.stringify({activeId: client.activeId, requests: client.requests.map(r => ({...r, params: filled(r.params), headers: filled(r.headers)}))})); } catch {} };
+  const write = () => { try { appStorage().setItem(CLIENT_KEY, JSON.stringify({activeId: client.activeId, requests: client.requests.map(r => ({...r, params: filled(r.params), headers: filled(r.headers)}))})); } catch {} };
   clientSaveTimer = setTimeout(write, 300); if (!clientSaveTimer) write();
 }
-// The query string and the Params table are two views of the same thing: rows that are switched on live in the address.
 function queryPairs(url) {
   const hash = url.indexOf('#'), plain = hash < 0 ? url : url.slice(0, hash), at = plain.indexOf('?');
   if (at < 0) return [];
@@ -41,7 +36,6 @@ function clientLabel(request) {
   try { const url = new URL(request.url); if (url.hostname) return url.host + (url.pathname === '/' ? '' : url.pathname); } catch {}
   return t('client.untitled');
 }
-// A table of names and values with a switch per row; an empty row always waits at the end.
 function pairEditor(box, list, changed) {
   box.replaceChildren();
   const add = item => {
@@ -89,7 +83,6 @@ function renderClientTabs() {
   document.querySelectorAll('#client-tabs [data-tab]').forEach(button => button.classList.toggle('active', button.dataset.tab === clientTab));
   for (const name of ['params', 'headers', 'body']) $('client-panel-' + name).hidden = name !== clientTab;
 }
-// The whole editor for the active request; called when another request is picked, not on every keystroke.
 function renderClient() {
   const request = clientCurrent();
   renderClientList();
@@ -130,7 +123,6 @@ async function renderClientResponse() {
   response.copyText = text;
   content.replaceChildren(tree || (text ? codeLines(text, type) : el('div', t(payload.complete ? 'pane.noBody' : 'pane.waitingData'), 'empty')));
 }
-// The exchange the proxy recorded for what was just sent: the first one after `before` with this method and address.
 async function findSent(before, edit) {
   const same = url => { try { return new URL(url).href === new URL(edit.url).href; } catch { return url === edit.url; } };
   for (let attempt = 0; attempt < 12; attempt++) {
@@ -162,7 +154,6 @@ async function sendClient() {
   if (clientCurrent() === request) await renderClientResponse();
 }
 function newClientRequest(from) {
-  // An untouched blank request is reused instead of piling up empty ones.
   const current = clientCurrent(), untouched = !from && current && !current.name && current.url === 'https://' && !current.body;
   if (!untouched) {
     if (client.requests.length >= CLIENT_LIMIT) client.requests.pop();
@@ -181,7 +172,6 @@ function fillFromCurl(parsed) {
   Object.assign(request, {method: parsed.method, url: parsed.url, params: queryPairs(parsed.url), headers: parsed.headers.map(([name, value]) => ({on: true, name, value})), body: parsed.body, bodyType: !parsed.body ? 'none' : /json/i.test(type) ? 'json' : /x-www-form-urlencoded/i.test(type) ? 'form' : 'text'});
   saveClient(); renderClient(); $('client-error').textContent = t('compose.curlParsed', {count: parsed.headers.length});
 }
-// A captured request opens here as a new one, ready to be changed and sent again.
 async function openInClient(row) {
   const full = detail?.summary.id === row.id ? detail : await api('traffic/' + row.id);
   const headers = full.request.headers.filter(([name]) => !/^(host|content-length|connection|proxy-connection|keep-alive|transfer-encoding|te|trailer|upgrade|expect|proxy-authorization)$/i.test(name));
@@ -196,7 +186,6 @@ $('client-name').oninput = () => { clientCurrent().name = $('client-name').value
 $('client-method').onchange = () => { clientCurrent().method = $('client-method').value; renderClientList(); saveClient(); };
 $('client-url').oninput = () => {
   const request = clientCurrent(); request.url = $('client-url').value;
-  // Rows switched off stay in the table; the rest follow the address.
   request.params = [...queryPairs(request.url), ...request.params.filter(item => !item.on && item.name.trim())];
   pairEditor($('client-panel-params'), request.params, () => { request.url = withQuery(request.url, request.params); $('client-url').value = request.url; renderClientList(); renderClientCounts(); saveClient(); });
   renderClientList(); renderClientCounts(); saveClient();
@@ -217,5 +206,4 @@ $('client-form').onsubmit = event => { event.preventDefault(); if (!$('client-se
 $('client').addEventListener('keydown', event => { if (event.key === 'Enter' && shortcut(event)) { event.preventDefault(); $('client-form').requestSubmit(); } });
 $('client-open').onclick = () => { const id = clientResponses.get(client.activeId)?.detail?.summary.id; if (id == null) return; setView('history'); choose(id).catch(showError); };
 $('client-copy').onclick = async () => { try { await copyText(clientResponses.get(client.activeId)?.copyText || ''); toast(t('pane.copied')); } catch (error) { showError(error); } };
-// Sending needs the desktop shell: the plain browser page has no way to make the request itself.
 for (const id of ['view-history', 'view-client']) $(id).hidden = !window.librium?.replay;

@@ -2,7 +2,7 @@ let mobileState=null;
 let mobileChanging=false;
 let mobileStatusRequest=0;
 async function refreshMobile(){
-  if(!window.librium?.mobileStatus){$('mobile-state').textContent=t('phone.electronOnly');$('mobile-toggle').disabled=true;return;}
+  if(!window.librium?.mobileStatus){$('mobile-state').textContent=t('phone.desktopOnly');$('mobile-toggle').disabled=true;return;}
   if(mobileChanging)return;
   const request=++mobileStatusRequest;
   try{

@@ -1,5 +1,3 @@
-//! Text previews of captured bodies. The wire bytes stay as they were sent; for the preview and
-//! for searching, a compressed body is decoded as far as the captured prefix allows.
 use std::io::Read;
 
 use crate::capture::PREVIEW_LIMIT;
@@ -12,8 +10,6 @@ fn encoding(headers: &[(String, String)]) -> String {
         .unwrap_or_default()
 }
 
-/// Reads up to PREVIEW_LIMIT decoded bytes; a stream cut short (a truncated capture) yields
-/// what could be decoded before the cut instead of nothing.
 fn read_prefix(mut reader: impl Read) -> Vec<u8> {
     let mut out = Vec::new();
     let mut chunk = [0u8; 8192];
@@ -28,8 +24,6 @@ fn read_prefix(mut reader: impl Read) -> Vec<u8> {
     out
 }
 
-/// The body as text for the inspector and for `body:` searches: decoded when the encoding is
-/// gzip, deflate or brotli, otherwise the bytes themselves, lossily as UTF-8.
 pub fn preview(headers: &[(String, String)], bytes: &[u8]) -> String {
     let decoded = match encoding(headers).as_str() {
         "gzip" | "x-gzip" => Some(read_prefix(flate2::read::MultiGzDecoder::new(bytes))),
@@ -45,7 +39,6 @@ pub fn preview(headers: &[(String, String)], bytes: &[u8]) -> String {
         _ => None,
     };
     match decoded {
-        // Garbage in the first bytes means the capture is not what the header says: show the raw bytes.
         Some(text) if !text.is_empty() || bytes.is_empty() => {
             String::from_utf8_lossy(&text).into_owned()
         }

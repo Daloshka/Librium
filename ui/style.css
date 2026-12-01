@@ -1,5 +1,3 @@
-/* Librium: a dense, neutral, dark interface in the manner of a browser's network panel.
-   One accent (blue) for focus, selection and pressed toggles; red for failures; amber for whatever changes traffic. */
 :root{
   color-scheme:dark;
   --bg:#1e1e1e;--bar:#272727;--raise:#343434;--field:#181818;
@@ -17,7 +15,6 @@ body{margin:0;height:100vh;overflow:hidden;display:flex}
 .app{flex:1;min-width:0;display:flex;flex-direction:column}
 svg{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-width:1.3;stroke-linecap:round;stroke-linejoin:round}
 
-/* Controls */
 button,input,select,textarea{font:inherit;color:inherit}
 button,select{border:1px solid var(--line-2);background:#2f2f2f;border-radius:4px;padding:4px 10px}
 button{cursor:pointer;white-space:nowrap}
@@ -37,7 +34,6 @@ mark{background:#7a5a12;color:#fff3c4;border-radius:2px}
 .muted{color:var(--dim)}
 ::-webkit-scrollbar{width:10px;height:10px}::-webkit-scrollbar-thumb{background:#444;border:2px solid var(--bg);border-radius:5px}::-webkit-scrollbar-thumb:hover{background:#5a5a5a}::-webkit-scrollbar-track,::-webkit-scrollbar-corner{background:var(--bg)}
 
-/* Toolbar: flat buttons that only show a surface on hover or when pressed */
 .toolbar{display:flex;align-items:center;gap:2px;padding:3px 6px;background:var(--bar);border-bottom:1px solid var(--line)}
 .toolbar button,.toolbar summary,.filterbar summary,.history-foot button,.pane-title button,.selection button{height:24px;padding:0 8px;display:inline-flex;align-items:center;gap:6px;border:1px solid transparent;border-radius:4px;background:transparent;color:var(--text)}
 .toolbar button:hover,.toolbar summary:hover,.filterbar summary:hover,.dropdown[open]>summary,.history-foot button:hover,.pane-title button:hover,.selection button:hover{background:var(--raise)}
@@ -55,7 +51,6 @@ mark{background:#7a5a12;color:#fff3c4;border-radius:2px}
 .search input,.body-search input{flex:1;width:100%;border:0;padding:0;background:transparent;color:var(--text);outline:none}
 .search input:focus-visible,.body-search input:focus-visible{outline:none}
 
-/* Menus: the ⋯ dropdowns, the row menu, the search suggestions */
 .dropdown{position:relative;display:flex}
 .dropdown>summary{list-style:none;cursor:pointer;user-select:none}.dropdown>summary::-webkit-details-marker{display:none}
 .menu,.suggest{z-index:20;padding:4px;background:#2a2a2a;border:1px solid var(--line-2);border-radius:6px;box-shadow:0 8px 24px #000000a6}
@@ -77,7 +72,6 @@ mark{background:#7a5a12;color:#fff3c4;border-radius:2px}
 .suggest-item.active,.suggest-item:hover{background:var(--sel)}
 .suggest-foot{margin-top:4px;padding:5px 8px 2px;border-top:1px solid var(--line);font-size:11px;color:var(--faint)}
 
-/* Filter bar: toggles for type, method and status, the typed conditions as chips, the filter session on the right */
 .filterbar{display:flex;align-items:center;flex-wrap:wrap;gap:4px 6px;padding:3px 8px;min-height:28px;background:var(--bar);border-bottom:1px solid var(--line);font-size:11px}
 .device-filter{display:inline-flex;align-items:center;gap:5px;color:var(--dim)}
 .device-filter select{height:20px;max-width:185px;font-size:11px}
@@ -102,12 +96,10 @@ mark{background:#7a5a12;color:#fff3c4;border-radius:2px}
 .filterbar summary{height:20px}
 #error{padding:5px 10px;background:#4a1f1d;color:#ffc9c3;border-bottom:1px solid #7a302c}
 
-/* History: one line per exchange */
 main{display:flex;flex:1;min-height:0}
 .history{width:var(--history);min-width:400px;display:flex;flex-direction:column;container:history/inline-size}
 .no-selection .history{flex:1;width:auto}
 .no-selection #divider,.no-selection .inspector{display:none}
-/* app.js anchors the list itself when rows are inserted above the viewport; two mechanisms would fight. */
 .table-scroll{overflow:auto;flex:1;overflow-anchor:none}
 .traffic{width:100%;border-collapse:separate;border-spacing:0;table-layout:fixed;font-variant-numeric:tabular-nums}
 .traffic th{position:sticky;top:0;z-index:1;height:24px;padding:0 7px;background:var(--bar);color:var(--dim);font-weight:400;font-size:11px;text-align:left;white-space:nowrap;overflow:hidden;border-bottom:1px solid var(--line-2);border-right:1px solid var(--line)}
@@ -123,7 +115,6 @@ main{display:flex;flex:1;min-height:0}
 .traffic tr[data-id]:hover{background:#ffffff12}
 .traffic tr[data-id]:focus-visible{outline:1px solid var(--accent);outline-offset:-1px}
 .traffic tr.selected,.traffic tr.selected:nth-child(even),.traffic tr.selected:hover{background:var(--sel)}
-/* The date spans the four columns that are never hidden; empty cells stand under the rest, so a narrow list hides them with their columns. */
 .traffic tr.day td{height:20px;font-size:11px;color:var(--dim);background:#2a2a2a;border-right:0;overflow:visible}
 .request-id,.bytes,.latency{color:var(--dim)}
 .host{color:var(--text)}.path{color:var(--dim)}
@@ -140,7 +131,6 @@ main{display:flex;flex:1;min-height:0}
 .traffic tr.failed .host,.traffic tr.failed .path,.traffic tr.failed .request-id{color:var(--red)}
 .traffic tr.selected .host,.traffic tr.selected .path,.traffic tr.selected .request-id,.traffic tr.selected .bytes,.traffic tr.selected .latency,.traffic tr.selected .type{color:#e8f1ff}
 .traffic tr.selected.failed .host,.traffic tr.selected.failed .path{color:#ffc4be}
-/* A narrow list drops the columns the inspector repeats, the least needed first. */
 @container history (max-width:720px){.traffic .col-time{display:none}}
 @container history (max-width:640px){.traffic .col-type{display:none}}
 @container history (max-width:540px){.traffic .col-size{display:none}}
@@ -162,7 +152,6 @@ main{display:flex;flex:1;min-height:0}
 #divider{width:4px;margin:0 -1px;z-index:2;flex:none;cursor:col-resize;background:transparent;border-left:1px solid var(--line-2)}
 #divider:hover,#divider:focus{background:var(--accent);border-color:var(--accent);outline:none}
 
-/* Inspector */
 .inspector{min-width:0;flex:1;display:flex;flex-direction:column}
 .selection{display:flex;align-items:center;gap:6px;min-height:29px;padding:2px 4px 2px 8px;background:var(--bar);border-bottom:1px solid var(--line);font:11px var(--mono);overflow:hidden}
 .selection:has(.selection-geo:not([hidden])){flex-wrap:wrap}
@@ -189,7 +178,6 @@ main{display:flex;flex:1;min-height:0}
 .pane{flex:1;min-height:0;min-width:0;display:flex;flex-direction:column}
 .pane+.pane{border-top:1px solid var(--line-2)}
 .side-by-side .pane+.pane{border-top:0;border-left:1px solid var(--line-2)}
-/* In a narrow pane the actions wrap under the name instead of being cut off. */
 .pane-title{display:flex;align-items:center;flex-wrap:wrap;gap:0 2px;min-height:28px;padding:3px 4px 3px 10px;flex:none;background:var(--bar);border-bottom:1px solid var(--line)}
 .pane-title h2{margin:0;font-size:12px;font-weight:600;white-space:nowrap}
 .pane-title h2 span{margin-right:6px;color:var(--accent)}
@@ -223,7 +211,6 @@ main{display:flex;flex:1;min-height:0}
 .jt-summary,.jt-close{color:var(--dim)}
 .headers-table{width:100%;border-collapse:collapse;font:11px/1.6 var(--mono)}
 .headers-table td{padding:3px 10px;border-bottom:1px solid var(--grid);vertical-align:top;overflow-wrap:anywhere;white-space:pre-wrap;cursor:copy}
-/* The name column is as wide as its longest name, so values start right after it and line up. */
 .headers-table td:first-child{width:1%;max-width:280px;padding-right:20px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--accent)}
 .headers-table td.token{word-break:break-all}
 .headers-table tr:hover{background:#ffffff0d}
@@ -240,7 +227,6 @@ main{display:flex;flex:1;min-height:0}
 .audio-preview{display:flex;flex-direction:column;gap:14px;padding:24px;align-items:center}
 .audio-preview audio{width:100%;max-width:620px;color-scheme:dark}
 
-/* Requests: saved requests on the left, the editor above its response */
 .view-switch{display:flex;gap:2px}
 .toolbar .view-switch button.active{color:#d6e6ff;background:var(--sel);border-color:var(--sel-line)}
 .view-client main,.view-client .filterbar{display:none}
@@ -285,7 +271,6 @@ main{display:flex;flex:1;min-height:0}
 .client-status{margin-left:10px;font:600 12px var(--mono)}
 .client-status.s2{color:var(--green)}.client-status.s3{color:var(--violet)}.client-status.s4,.client-status.s5{color:var(--red)}
 
-/* Intercept: a drawer docked above the status line */
 .intercept-panel{flex:none;max-height:48vh;overflow:auto;padding:6px 10px 8px;background:var(--bar);border-top:2px solid var(--amber)}
 .intercept-panel button{padding:2px 9px;font-size:11px}
 .intercept-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:11px}
@@ -312,7 +297,6 @@ main{display:flex;flex:1;min-height:0}
 .intercept-panel.collapsed #intercept-editor,.intercept-panel.collapsed #intercept-waiting,.intercept-panel.collapsed .intercept-head label,.intercept-panel.collapsed .intercept-queue{display:none}
 .intercept-panel.collapsed #intercept-collapse{margin-left:auto}
 
-/* Status line */
 footer{display:flex;align-items:center;justify-content:space-between;gap:12px;height:22px;padding:0 10px;flex:none;background:var(--bar);border-top:1px solid var(--line);font-size:11px;color:var(--dim);white-space:nowrap}
 .connection,.foot-right{display:flex;align-items:center;gap:7px;min-width:0}
 .foot-right{gap:14px}
@@ -325,7 +309,6 @@ footer{display:flex;align-items:center;justify-content:space-between;gap:12px;he
 .tweaks:hover{background:#4a3c1d}
 .brand{color:var(--faint)}
 
-/* Dialogs */
 dialog{width:620px;max-width:92vw;max-height:90vh;padding:14px 18px 16px;color:var(--text);background:#252525;border:1px solid var(--line-2);border-radius:6px;box-shadow:0 18px 56px #000000b3}
 dialog::backdrop{background:#0000008c}
 dialog h2{margin:0 0 10px;font-size:13px;font-weight:600}
@@ -338,7 +321,6 @@ dialog pre{margin:8px 0;padding:8px 10px;white-space:pre-wrap;overflow-wrap:anyw
 .dialog-head h2{margin:0}
 .dialog-head button{width:24px;height:24px;padding:0;border-color:transparent;background:transparent;font-size:16px;line-height:1;color:var(--dim)}
 .dialog-head button:hover{background:var(--raise);color:var(--text)}
-/* Tabs inside a dialog, and numbered steps for a setup that has an order. */
 .dialog-tabs{display:flex;gap:2px;margin:-12px -18px 12px;padding:0 12px;border-bottom:1px solid var(--line)}
 .dialog-tabs button{height:30px;padding:0 10px;border:0;border-bottom:2px solid transparent;border-radius:0;background:none;color:var(--dim)}
 .dialog-tabs button:hover{background:var(--raise);color:var(--text)}
@@ -423,7 +405,6 @@ dialog pre{margin:8px 0;padding:8px 10px;white-space:pre-wrap;overflow-wrap:anyw
 #mobile-url{font:12px var(--mono)}
 #mobile-details li{margin-bottom:10px}
 
-/* Command menu */
 #palette{width:560px;margin-top:14vh;padding:0;overflow:hidden}
 #palette-input{display:block;width:100%;height:36px;padding:0 14px;border:0;border-bottom:1px solid var(--line);border-radius:0;background:transparent;font-size:13px;outline:none}
 .palette-list{max-height:min(420px,56vh);overflow:auto;padding:4px}

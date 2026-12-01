@@ -1,4 +1,3 @@
-// QR code encoder: byte mode, error correction level M, versions 1–10.
 (function(root){
   const EC_PER_BLOCK=[10,16,26,18,24,16,18,22,22,26],BLOCKS=[1,1,1,2,2,4,4,4,5,5];
   const rawModules=v=>{let r=(16*v+128)*v+64;if(v>=2){const n=Math.floor(v/7)+2;r-=(25*n-10)*n-55;if(v>=7)r-=36;}return r;};

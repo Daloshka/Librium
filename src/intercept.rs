@@ -1,5 +1,3 @@
-//! Holding requests for a look before they leave the proxy: the interface lists what is held,
-//! edits it and forwards or drops it. Off by default and never saved, so a restart forwards freely.
 use base64::{Engine, prelude::BASE64_STANDARD};
 use http_body_util::BodyExt;
 use hudsucker::{
@@ -18,9 +16,8 @@ use std::{
 };
 use tokio::sync::oneshot;
 
-/// Holding means buffering: bodies above this pass through unheld.
 pub const BODY_LIMIT: usize = 8 * 1024 * 1024;
-/// A held request nobody decides on goes out unchanged after this.
+
 pub const WAIT: Duration = Duration::from_secs(10 * 60);
 pub const DROPPED: &str = "Dropped in Librium intercept";
 pub const TOO_LARGE: &str = "Response too large to intercept";
@@ -31,27 +28,27 @@ const PREVIEW: usize = 64 * 1024;
 #[serde(default)]
 pub struct Rules {
     pub enabled: bool,
-    /// Host patterns like the ignore list's; empty means every host.
+
     pub hosts: Vec<String>,
-    /// Hold responses as well as requests.
+
     pub responses: bool,
-    /// Upper-case method names; empty means every method.
+
     pub methods: Vec<String>,
-    /// A lower-case substring of the path; empty means every path.
+
     pub path: String,
 }
 
 #[derive(Clone, Serialize)]
 pub struct HeldView {
     pub id: u64,
-    /// "request" or "response".
+
     pub kind: &'static str,
     pub time: u64,
     pub method: String,
     pub url: String,
     pub status: Option<u16>,
     pub headers: Vec<(String, String)>,
-    /// A response body is shown decoded when it was compressed.
+
     pub text: String,
     pub base64: String,
     pub size: usize,
@@ -59,7 +56,6 @@ pub struct HeldView {
     pub decoded: bool,
 }
 
-/// What the interface sends back for a held request. Absent fields keep the original.
 #[derive(Deserialize, Default)]
 #[serde(default)]
 pub struct Decision {
@@ -72,7 +68,6 @@ pub struct Decision {
     pub base64: Option<String>,
 }
 
-/// A decision with every edit parsed up front, so the proxy side cannot fail on it.
 pub struct Edit {
     pub drop: bool,
     pub method: Option<Method>,
@@ -173,7 +168,6 @@ pub struct State {
 pub type Shared = Arc<Mutex<State>>;
 
 impl State {
-    /// Validates the patterns; switching off forwards everything held, unchanged.
     pub fn set_rules(&mut self, rules: Rules) -> anyhow::Result<()> {
         if rules.hosts.len() > 200 {
             anyhow::bail!("Too many host patterns");
@@ -217,8 +211,6 @@ impl State {
     pub fn holds_response(&self, host: &str, method: &str, path: &str) -> bool {
         self.rules.responses && self.holds(host, method, path)
     }
-    /// Whether a request to `host` with this method and path is held: every list that is
-    /// empty matches everything.
     pub fn holds(&self, host: &str, method: &str, path: &str) -> bool {
         if !self.rules.enabled {
             return false;
@@ -239,8 +231,6 @@ impl State {
         let path_ok = self.rules.path.is_empty() || path.to_lowercase().contains(&self.rules.path);
         host_ok && method_ok && path_ok
     }
-    /// Drops entries whose request is gone (the client hung up while waiting), so the queue
-    /// shows only requests that can still be answered.
     fn prune(&mut self) {
         self.queue.retain(|held| !held.decide.is_closed());
     }
@@ -259,7 +249,7 @@ impl State {
         self.prune();
         self.queue.len()
     }
-    /// Hands the decision to the waiting request; false when nothing with that id is held.
+
     pub fn decide(&mut self, id: u64, edit: Edit) -> bool {
         let Some(at) = self.queue.iter().position(|held| held.view.id == id) else {
             return false;
@@ -302,7 +292,7 @@ fn now_ms() -> u64 {
         .unwrap_or_default()
         .as_millis() as u64
 }
-/// Queues a view and waits for the decision; the wait running out forwards unchanged.
+
 async fn wait_for_decision(shared: &Shared, mut view: HeldView) -> Edit {
     let (sender, receiver) = oneshot::channel();
     let id = {
@@ -323,11 +313,10 @@ async fn wait_for_decision(shared: &Shared, mut view: HeldView) -> Edit {
         }
     }
 }
-/// Holds the request until the interface decides, or the wait runs out.
+
 pub async fn hold(shared: &Shared, req: Request<Body>) -> Outcome {
     let (mut parts, body) = req.into_parts();
     let length = content_length(&parts.headers);
-    // Only a body that can be buffered whole is held; a streaming or oversized upload passes.
     let bytes = if body.is_end_stream() {
         Vec::new()
     } else if length.is_some_and(|n| n <= BODY_LIMIT) {
@@ -376,7 +365,6 @@ pub async fn hold(shared: &Shared, req: Request<Body>) -> Outcome {
         parts.headers = headers;
     }
     let body = edit.body.unwrap_or(bytes);
-    // What goes out is whole and of known size: the length header has to say so.
     parts.headers.remove(TRANSFER_ENCODING);
     if body.is_empty() && !matches!(parts.method, Method::POST | Method::PUT | Method::PATCH) {
         parts.headers.remove(CONTENT_LENGTH);
@@ -391,12 +379,10 @@ pub async fn hold(shared: &Shared, req: Request<Body>) -> Outcome {
 pub enum ResponseOutcome {
     Forward(Box<Response<Body>>),
     Drop,
-    /// The response could not be held (too large, or the stream broke); the reason goes to the client.
+
     Failed(&'static str),
 }
 
-/// Holds a response the same way. Bodies of unknown length are buffered up to the limit, since
-/// most API responses arrive chunked; beyond it the response cannot be held and fails.
 pub async fn hold_response(
     shared: &Shared,
     res: Response<Body>,
@@ -451,7 +437,6 @@ pub async fn hold_response(
     let edited = edit.body.is_some();
     let body = edit.body.unwrap_or(bytes);
     if edited {
-        // An edited body is plain text: whatever compression the original had no longer applies.
         parts.headers.remove(CONTENT_ENCODING);
     }
     if edited || !body.is_empty() {

@@ -1,5 +1,4 @@
 (function(root){
-  // One line per string keeps both languages side by side: 'key':[ru,en].
   const strings={
     'rail.settingsTitle':['Настройки: игнорируемые хосты, правки заголовков, медленная сеть, моки, правила файлом, экспорт HAR','Settings: ignored hosts, header rewrites, slow network, mocks, rules as a file, HAR export'],
     'rail.settingsAria':['Настройки','Settings'],
@@ -522,7 +521,6 @@
     'field.size':['Размер (байт)','Size (bytes)'],
     'field.note':['Заметка','Note'],
     'hint.note':['заметка содержит','note contains'],
-    // The suggestion list shows each field as a name, one example and what that example finds: 'example|finds'.
     'what.host':['Хост','Host'],'example.host':['host:api|api.example.com, api.shop.io','host:api|api.example.com, api.shop.io'],
     'what.path':['Путь','Path'],'example.path':['path:/login|example.com/login?next=…','path:/login|example.com/login?next=…'],
     'what.url':['Адрес целиком','Whole address'],'example.url':['url:shop.io/cart|https://shop.io/cart/42','url:shop.io/cart|https://shop.io/cart/42'],
@@ -636,7 +634,7 @@
     'phone.enable':['Включить доступ для телефона','Enable phone access'],
     'phone.disable':['Выключить доступ телефона','Disable phone access'],
     'phone.checking':['Проверка сети…','Checking the network…'],
-    'phone.electronOnly':['Подключение телефона доступно в Electron-приложении.','Phone capture is available in the Electron app.'],
+    'phone.desktopOnly':['Подключение телефона доступно в настольном приложении.','Phone capture is available in the desktop app.'],
     'phone.enabled':['Доступ включён · {address}:{port}','Access enabled · {address}:{port}'],
     'phone.pickAddress':['Выбери адрес домашней сети и включи доступ.','Pick the home network address and enable access.'],
     'phone.noAddress':['Не найден домашний IPv4-адрес. Подключи компьютер к домашней сети.','No home IPv4 address found. Connect the computer to the home network.'],
@@ -712,7 +710,7 @@
   const order={ru:0,en:1};
   const locales={ru:'ru-RU',en:'en-GB'};
   function detect(){
-    try{const saved=localStorage.getItem('librium-lang');if(order[saved]!==undefined)return saved;}catch{}
+    try{const saved=(root.libriumStorage ?? root.localStorage).getItem('librium-lang');if(order[saved]!==undefined)return saved;}catch{}
     const supplied=root.librium&&root.librium.language;
     if(order[supplied]!==undefined)return supplied;
     if(typeof process!=='undefined'&&order[process.env&&process.env.LIBRIUM_LANG]!==undefined)return process.env.LIBRIUM_LANG;

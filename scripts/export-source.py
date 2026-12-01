@@ -5,13 +5,13 @@ import re
 import shutil
 
 ROOT = Path(__file__).resolve().parents[1]
-ROOT_FILES = {'.gitignore', '.gitattributes', 'README.md', 'README.ru.md', 'SECURITY.md', 'CONTRIBUTING.md', 'LICENSE', 'NOTICE', 'Cargo.toml', 'Cargo.lock', 'package.json', 'package-lock.json', 'run.ps1', 'run.sh'}
-DIRECTORIES = {'src', 'desktop', 'ui', 'scripts', 'docs', '.github'}
-TEXT_SUFFIXES = {'.rs', '.cjs', '.js', '.html', '.css', '.ps1', '.sh', '.py', '.md', '.toml', '.lock', '.json', '.yml', '.yaml'}
+ROOT_FILES = {'.gitignore', '.gitattributes', 'README.md', 'README.ru.md', 'SECURITY.md', 'CONTRIBUTING.md', 'LICENSE', 'NOTICE', 'Cargo.toml', 'Cargo.lock', 'build.rs', 'package.json', 'package-lock.json', 'run.ps1', 'run.sh'}
+DIRECTORIES = {'src', 'assets', 'ui', 'scripts', 'docs', '.github'}
+TEXT_SUFFIXES = {'.rs', '.rc', '.cjs', '.js', '.html', '.css', '.ps1', '.sh', '.py', '.md', '.toml', '.lock', '.json', '.yml', '.yaml'}
 BINARY_FILES = {
-    'desktop/assets/icon.png',
-    'desktop/assets/icon.ico',
-    'desktop/assets/icon.icns',
+    'assets/icon.png',
+    'assets/icon.ico',
+    'assets/icon.icns',
     'docs/images/history-demo.gif',
     'docs/images/http-history.webp',
     'docs/images/media-preview.webp',
@@ -38,7 +38,6 @@ def source_files(root=ROOT):
             continue
         if item.is_symlink():
             raise ValueError(f'Symlink is not allowed: {relative}')
-        # Finder and Python drop these into any browsed or imported directory; they are never sources.
         if not item.is_file() or item.name == '.DS_Store' or '__pycache__' in relative.parts:
             continue
         name = relative.as_posix()
@@ -81,7 +80,7 @@ def main():
     for item, relative in files:
         output = destination / relative
         output.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy(item, output)  # keeps the executable bit of run.sh
+        shutil.copy(item, output)
     print(f'Exported {len(files)} source files; no Git history or runtime data included')
 
 if __name__ == '__main__':
