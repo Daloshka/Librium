@@ -1,4 +1,4 @@
-function libriumBridge(platform, smoke, saved, language) {
+function libriumBridge(platform, smoke, language) {
   const calls = new Map();
   const prefix = Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-');
   const slow = new Set(['saveCertificate', 'installCertificate', 'exportRules', 'importRules',
@@ -20,14 +20,18 @@ function libriumBridge(platform, smoke, saved, language) {
     }
   });
   let writing = Promise.resolve();
-  const preferences = new Map(Object.entries(saved));
+  let preferences;
+  const rendererPreferences = () => preferences ??= new Map(Object.entries(JSON.parse(
+    document.getElementById('librium-preferences')?.textContent ?? '{}'
+  )));
   Object.defineProperty(window, 'libriumStorage', {
     value: Object.freeze({
-      getItem: key => preferences.get(key) ?? null,
+      getItem: key => rendererPreferences().get(key) ?? null,
       setItem(key, value) {
         const text = String(value);
-        if (preferences.get(key) === text) return;
-        preferences.set(key, text);
+        const values = rendererPreferences();
+        if (values.get(key) === text) return;
+        values.set(key, text);
         writing = writing.catch(() => {}).then(() => invoke('saveRendererSetting', key, text));
         writing.catch(error => console.error(error));
       },
@@ -109,6 +113,14 @@ function libriumBridge(platform, smoke, saved, language) {
   if (smoke) {
     window.addEventListener('load', async () => {
       try {
+        const savedLanguage = window.libriumStorage.getItem('librium-lang');
+        if (document.documentElement.lang !== (savedLanguage ?? 'en')) {
+          throw Error('The desktop did not apply its saved language after reload');
+        }
+        if (savedLanguage !== 'en') {
+          document.getElementById('lang').click();
+          return;
+        }
         const info = await bridge.request('info');
         if (!info.version || typeof clientCurrent !== 'function' || !clientCurrent()?.id) {
           throw Error('Desktop interface or core failed to load');

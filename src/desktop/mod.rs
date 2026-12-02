@@ -158,16 +158,16 @@ fn run() -> Result<()> {
             None
         };
         let bridge = format!(
-            "{SCRIPT}\nlibriumBridge({}, {}, {}, {});",
+            "{SCRIPT}\nlibriumBridge({}, {}, {});",
             json!(PLATFORM),
             json!(fixture),
-            json!(renderer.initial()),
             json!(
                 std::env::var("LIBRIUM_LANG")
                     .ok()
                     .filter(|value| matches!(value.as_str(), "en" | "ru"))
             ),
         );
+        let response_renderer = renderer.clone();
         let handle = runtime.handle().clone();
         let desktop = Arc::new(Desktop {
             app: app.clone(),
@@ -194,7 +194,7 @@ fn run() -> Result<()> {
             .with_navigation_handler(is_page)
             .with_new_window_req_handler(|_, _| NewWindowResponse::Deny)
             .with_permission_handler(|_| wry::PermissionResponse::Deny)
-            .with_custom_protocol("librium".into(), |_, request| {
+            .with_custom_protocol("librium".into(), move |_, request| {
                 let mut response = Response::builder()
                     .header(header::CACHE_CONTROL, "no-store")
                     .header("x-content-type-options", "nosniff");
@@ -204,7 +204,14 @@ fn run() -> Result<()> {
                 {
                     Some((_, media_type, contents)) if request.method() == Method::GET => {
                         response = response.header(header::CONTENT_TYPE, *media_type);
-                        response.body(Cow::Borrowed(contents.as_bytes()))
+                        let body = if request.uri().path() == "/" {
+                            let settings = json!(response_renderer.snapshot()).to_string().replace('<', "\\u003c");
+                            let data = format!(r#"<script type="application/json" id="librium-preferences">{settings}</script>"#);
+                            Cow::Owned(contents.replacen("<!-- renderer-settings -->", &data, 1).into_bytes())
+                        } else {
+                            Cow::Borrowed(contents.as_bytes())
+                        };
+                        response.body(body)
                     }
                     _ => response
                         .status(StatusCode::NOT_FOUND)

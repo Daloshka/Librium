@@ -35,6 +35,7 @@ def main():
             "LIBRIUM_DATA_DIR": directory,
             "LIBRIUM_UI_PORT": ui,
             "LIBRIUM_PROXY_PORT": proxy,
+            "LIBRIUM_LANG": "en",
         }
         env.pop("LIBRIUM_RESTORE", None)
         subprocess.run([binary.resolve(), "--desktop-smoke"], env=env, timeout=60, check=True)
@@ -43,6 +44,8 @@ def main():
         settings = json.loads((Path(directory) / "renderer.json").read_text(encoding="utf-8"))
         if settings.get("librium-recent-searches") != '["native smoke"]':
             raise SystemExit("The desktop did not persist its interface settings")
+        if settings.get("librium-lang") != "en":
+            raise SystemExit("The desktop did not persist its language after switching twice")
     print("Desktop smoke passed")
 
 

@@ -68,7 +68,7 @@ impl Renderer {
         })
     }
 
-    pub fn initial(&self) -> Preferences {
+    pub fn snapshot(&self) -> Preferences {
         self.values.lock().unwrap().clone()
     }
 
@@ -195,6 +195,6 @@ mod tests {
         );
         let path = directory.path().join("renderer.json");
         persist(&path, &values).unwrap();
-        assert_eq!(Renderer::open(directory.path()).unwrap().initial(), values);
+        assert_eq!(Renderer::open(directory.path()).unwrap().snapshot(), values);
     }
 }
