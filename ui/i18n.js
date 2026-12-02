@@ -166,6 +166,7 @@
     'rail.setupAria':['Настройка','Setup'],
     'rail.lang':['EN','RU'],
     'rail.langTitle':['Switch to English','Переключить на русский'],
+    'update.label':['Обновить','Update'],
     'update.install':['Доступен Librium {version}. Скачать и открыть образ для установки','Librium {version} is available. Download and open the disk image'],
     'update.github':['Доступен Librium {version}. Открыть релиз на GitHub','Librium {version} is available. Open the release on GitHub'],
     'update.preparing':['Подготовка обновления Librium {version}…','Preparing the Librium {version} update…'],

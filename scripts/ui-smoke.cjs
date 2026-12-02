@@ -56,6 +56,7 @@ const flush=()=>new Promise(resolve=>setImmediate(resolve));
   finishUpdateCheck({version:'0.11.0',canOpenImage:true});
   await flush();
   assert.equal(updateButton.hidden,false);
+  assert.equal(updateButton.textContent,'Update');
   assert.match(updateButton.getAttribute('aria-label'),/0\.11\.0.*disk image/);
   updateButton.click();
   updateButton.click();
@@ -607,6 +608,8 @@ const flush=()=>new Promise(resolve=>setImmediate(resolve));
     window.document.dispatchEvent(plainJson);await flush();await flush();await flush();
     assert.equal(imports.at(-1)?.name,'export.json','a plain .json is still a HAR');
   }
+  window.LibriumI18n.set('ru');
+  assert.equal(updateButton.textContent,'Обновить');
   console.log('UI smoke OK: descending IDs, selection, JSON, inert headers, copy, search, layout, filter');
   dom.window.close();
 })().catch(error=>{console.error(error);process.exitCode=1;dom.window.close();});

@@ -45,7 +45,7 @@ mark{background:#7a5a12;color:#fff3c4;border-radius:2px}
 .record.off{color:var(--amber)!important;background:#3b3018!important}
 #intercept.active{color:var(--amber);background:#3b3018;border-color:#6d5722}
 #lang{font-size:10px;letter-spacing:.8px;color:var(--dim);padding:0 6px}
-.toolbar #app-update{flex:none;color:var(--green);background:#23382b;border-color:#41674d;box-shadow:0 0 7px #7fcf9a30}
+.toolbar #app-update{flex:none;font-weight:600;color:var(--green);background:#23382b;border-color:#41674d;box-shadow:0 0 7px #7fcf9a30}
 .toolbar #app-update:hover:not(:disabled){background:#2e4837;border-color:var(--green)}
 .search-box{flex:1;min-width:160px;position:relative;display:flex}
 .search{flex:1;min-width:0;display:flex;align-items:center;gap:7px;height:24px;padding:0 6px 0 8px;background:var(--field);border:1px solid var(--line);border-radius:4px;color:var(--dim)}
