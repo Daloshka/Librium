@@ -43,6 +43,7 @@ const flush=()=>new Promise(resolve=>setImmediate(resolve));
   assert.match($('ca-check').textContent,/--proxy http:\/\/127\.0\.0\.1:8088 --cacert "\/tmp\/librium-test\/ca\.crt"/);
   assert.equal($('export').hidden,true,'HAR export needs the desktop app');assert.equal($('import').hidden,true,'HAR import needs the desktop app');assert.equal($('compose').hidden,true,'composing a request needs the desktop app');assert.equal($('rules-export').hidden,true,'rule files need the desktop app');
   assert.equal($('browser').hidden,true,'the browser launcher needs the desktop app');
+  assert.equal($('app-update').hidden,true,'the update button needs the desktop app');
   assert.equal($('filter-key').textContent,'Ctrl K','a non-mac browser gets the Ctrl hint');
   assert.match(window.document.querySelector('.history-foot .disk').textContent,/2\.0 KB/);
   assert.equal($('connection').textContent,'Proxy connected');

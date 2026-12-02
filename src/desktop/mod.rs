@@ -9,6 +9,7 @@ mod mobile;
 mod preferences;
 mod renderer;
 mod replay;
+mod updates;
 
 use crate::{App, assets, router, serve};
 use anyhow::{Context, Result, bail};
@@ -177,6 +178,7 @@ fn run() -> Result<()> {
             geo: geo::Geo::new(app.data_dir.join("ipinfo-cache.json"))?,
             uploads: har::Uploads::default(),
             renderer,
+            updates: updates::Updates::default(),
             #[cfg(target_os = "macos")]
             system_proxy: system_proxy.clone(),
         });
@@ -379,6 +381,7 @@ struct Desktop {
     geo: geo::Geo,
     uploads: har::Uploads,
     renderer: Arc<renderer::Renderer>,
+    updates: updates::Updates,
     #[cfg(target_os = "macos")]
     system_proxy: Arc<macos_proxy::SystemProxy>,
 }
@@ -498,6 +501,8 @@ async fn dispatch(desktop: &Desktop, command: &str, args: &[Value]) -> Result<Va
             open_url(replay::url(value.as_str().context("Invalid URL")?)?)?;
             Ok(Value::Null)
         }
+        ("checkUpdate", []) => desktop.updates.check().await,
+        ("openUpdate", [Value::String(version)]) => Ok(json!(desktop.updates.open(version).await?)),
         ("openBrowser", []) => {
             open_browser(app)?;
             Ok(json!(true))

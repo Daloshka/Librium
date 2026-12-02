@@ -2,7 +2,7 @@ function libriumBridge(platform, smoke, saved, language) {
   const calls = new Map();
   const prefix = Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-');
   const slow = new Set(['saveCertificate', 'installCertificate', 'exportRules', 'importRules',
-    'exportHar', 'importHar', 'harFinish', 'saveMedia', 'setSystemProxy']);
+    'exportHar', 'importHar', 'harFinish', 'saveMedia', 'setSystemProxy', 'openUpdate']);
   let next = 0;
   const invoke = (command, ...args) => new Promise((resolve, reject) => {
     const id = prefix + ':' + next++;
@@ -76,6 +76,10 @@ function libriumBridge(platform, smoke, saved, language) {
     saveMedia: (id, side) => invoke('saveMedia', id, side),
     copy: text => invoke('copy', text),
     openUrl: url => invoke('openUrl', url),
+    ...(!smoke ? {
+      checkUpdate: () => invoke('checkUpdate'),
+      openUpdate: version => invoke('openUpdate', version),
+    } : {}),
     openBrowser: () => invoke('openBrowser'),
     replay: (id, edit = null) => invoke('replay', id, edit),
     mobileStatus: () => invoke('mobileStatus'),

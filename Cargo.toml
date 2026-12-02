@@ -1,6 +1,6 @@
 [package]
 name = "librium"
-version = "0.10.0"
+version = "0.11.0"
 edition = "2024"
 license = "MIT"
 
@@ -9,7 +9,7 @@ default = ["native-desktop"]
 native-desktop = [
     "dep:arboard", "dep:dns-lookup", "dep:httpdate", "dep:hyper-util", "dep:if-addrs",
     "dep:objc2-cf-network", "dep:objc2-core-foundation",
-    "dep:percent-encoding", "dep:reqwest", "dep:rfd", "dep:rusty-leveldb", "dep:tao", "dep:tempfile",
+    "dep:percent-encoding", "dep:reqwest", "dep:rfd", "dep:rusty-leveldb", "dep:semver", "dep:tao", "dep:tempfile",
     "dep:time", "dep:tokio-util", "dep:tower", "dep:wry", "dep:x509-parser", "dep:zstd",
 ]
 
@@ -41,6 +41,7 @@ percent-encoding = { version = "2", optional = true }
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"], optional = true }
 rfd = { version = "0.18", default-features = false, optional = true }
 rusty-leveldb = { version = "4.0", optional = true }
+semver = { version = "1", optional = true }
 tao = { version = "0.38", default-features = false, features = ["rwh_06"], optional = true }
 tempfile = { version = "3", optional = true }
 time = { version = "0.3", features = ["formatting", "parsing"], optional = true }

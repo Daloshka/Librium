@@ -124,7 +124,7 @@ const CORE_NOTICES={'Dropped in Librium intercept':'core.dropped','Response too 
 function coreText(text){return CORE_NOTICES[text]?t(CORE_NOTICES[text]):text;}
 function clock(ms) { return ms ? new Date(ms).toLocaleTimeString(LibriumI18n.locale) : ''; }
 function stamp(ms) { return ms ? new Date(ms).toLocaleString(LibriumI18n.locale) : ''; }
-function toast(text) { $('toast').textContent = text; $('toast').hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => $('toast').hidden = true, 2400); }
+function toast(text, duration=2400) { $('toast').textContent = text; $('toast').hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => $('toast').hidden = true, duration); }
 let lastReportedError='';
 function showError(error) { $('error').hidden = !error; $('error').textContent = error?.message || '';if(error && error.message!==lastReportedError){lastReportedError=error.message;window.librium?.reportError?.(error.stack||error.message).catch(()=>{});} }
 window.addEventListener('error',event=>showError(event.error||Error(event.message)));
@@ -157,6 +157,40 @@ function renderConnectionInfo(){
 async function loadInfo(){
   try{const info=await api('info');const port=Number(info?.proxy_port);if(Number.isInteger(port)&&port>0&&port<=65535)proxyAddress='127.0.0.1:'+port;if(typeof info?.data_dir==='string'&&info.data_dir)dataDir=info.data_dir;if(typeof info?.version==='string')$('version').textContent=info.version;}catch{}
   renderConnectionInfo();
+}
+function watchForUpdates(){
+  const bridge=window.librium;
+  if(!bridge?.checkUpdate)return;
+  const button=$('app-update');
+  let update=null;
+  const render=()=>{
+    button.hidden=!update;
+    if(!update)return;
+    button.title=t(button.disabled?'update.preparing':update.canOpenImage?'update.install':'update.github', {version:update.version});
+    button.setAttribute('aria-label',button.title);
+    button.setAttribute('aria-busy',String(button.disabled));
+  };
+  button.onclick=async()=>{
+    if(!update||button.disabled)return;
+    button.disabled=true;
+    render();
+    try{
+      const imageOpened=await bridge.openUpdate(update.version);
+      toast(t(imageOpened?'update.imageOpened':platform==='darwin'?'update.manualMac':'update.manualWindows'),7000);
+    }catch(error){showError(error);}
+    finally{button.disabled=false;render();}
+  };
+  async function check(){
+    try{
+      if(!button.disabled){
+        update=await bridge.checkUpdate();
+        render();
+      }
+    }catch{
+      // The app remains usable offline. Keep the last known release.
+    }finally{setTimeout(check,60*60*1000);}
+  }
+  check();
 }
 const shortcut=event=>platform==='darwin'?event.metaKey||event.ctrlKey:event.ctrlKey;
 $('filter-key').textContent=platform==='darwin'?'⌘ K':'Ctrl K';
@@ -1320,6 +1354,7 @@ document.querySelectorAll('[data-sort]').forEach(button=>button.onclick=()=>{con
 $('lang').onclick=async()=>{const next=LibriumI18n.lang==='ru'?'en':'ru';try{appStorage().setItem('librium-lang',next);}catch{}try{await window.librium?.setLanguage?.(next);}catch{}if(window.librium?.reload)window.librium.reload().catch(()=>location.reload());else location.reload();};
 Promise.resolve(window.librium?.setLanguage?.(LibriumI18n.lang)).catch(()=>{});
 renderDetail();loadInfo().catch(showError);initSessions().then(refresh).catch(showError);
+watchForUpdates();
 
 const mod=platform==='darwin'?'⌘':'Ctrl';
 function paletteCommands(){
